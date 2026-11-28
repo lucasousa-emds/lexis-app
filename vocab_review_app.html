@@ -341,57 +341,6 @@
           <button type="button" class="btn-skip" onclick="nextBatchPage()">Próxima Página</button>
         </div>
       </div>
-
-      <!-- VIEW 3: GAPS DO ANKI -->
-      <div id="view-gaps">
-        <div class="gaps-hero">
-          <div>
-            <h2>Gaps de Ouro Acumulados</h2>
-            <p>Acepcoes marcadas como Nao Sei ou Duvida, filtradas com garantia estrita i+1 para o Anki.</p>
-            <div style="margin-top: 8px; display: flex; gap: 16px; font-size: 12px; flex-wrap: wrap;">
-              <span style="color: var(--color-known); font-weight: 600;">Prontos para Injetar: <b id="gaps-stat-ready">0</b></span>
-              <span style="color: var(--color-doubt); font-weight: 600;">Aguardando Frase i+1: <b id="gaps-stat-waiting">0</b></span>
-              <span style="color: var(--blue); font-weight: 600;">Injetados: <b id="gaps-stat-injected">0</b></span>
-            </div>
-          </div>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <button type="button" class="btn-skip" style="color: var(--cyan);" onclick="enrichAllGaps()">
-              <span id="enrich-spinner" style="display:none;">... </span>Buscar Frases i+1
-            </button>
-            <select id="select-inject-qty" class="select-custom" onchange="updateInjectButtonLabel()">
-              <option value="5">Top 5</option>
-              <option value="10" selected>Top 10</option>
-              <option value="15">Top 15</option>
-              <option value="20">Top 20</option>
-              <option value="30">Top 30</option>
-              <option value="50">Top 50</option>
-              <option value="all">Todas prontas</option>
-            </select>
-            <button type="button" class="btn-inject-anki" id="btn-inject-anki-view" onclick="injectSelectedGapsToAnki()">Injetar 10 Mais Importantes</button>
-          </div>
-        </div>
-
-        <div class="false-cognate-alert" style="display: flex;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-doubt)" stroke-width="2" style="flex-shrink:0; margin-top:2px;"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          <span><strong>Garantia Didatica i+1:</strong> Palavras sem frase autentica ou definicao valida permanecem retidas e nunca sao injetadas vazias no Anki.</span>
-        </div>
-
-        <div class="table-container">
-          <table>
-            <thead>
-              <tr>
-                <th style="width: 110px;">Prioridade</th>
-                <th style="width: 140px;">Termo</th>
-                <th style="width: 80px;">Classe</th>
-                <th>Definicao / Sentido</th>
-                <th>Frase Proposta e Tema</th>
-                <th style="width: 120px;">Status Anki</th>
-              </tr>
-            </thead>
-            <tbody id="gaps-table-body"></tbody>
-          </table>
-        </div>
-      </div>
     </main>
   </section>
 
@@ -442,6 +391,21 @@
           <div id="library-videos-catalog" style="display: flex; flex-direction: column; gap: 10px;">
             <div style="font-size: 12px; color: var(--muted); padding: 14px; border: 1px dashed var(--line); border-radius: 10px; text-align: center;">
               Nenhum vídeo salvo ainda. Adicione um link do YouTube na aba Vídeos para abrir em 1 clique no Listening.
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-panel">
+          <div class="library-panel-head">
+            <div>
+              <h3 style="font-size: 14px;">Áudios e Vídeos Locais</h3>
+              <span id="library-audios-count" style="font-size: 11px; color: var(--muted);">0 arquivos</span>
+            </div>
+            <button type="button" class="dictation-btn" onclick="switchLibraryTab('audio')">+ Adicionar áudio</button>
+          </div>
+          <div id="library-audios-catalog" style="display: flex; flex-direction: column; gap: 10px;">
+            <div style="font-size: 12px; color: var(--muted); padding: 14px; border: 1px dashed var(--line); border-radius: 10px; text-align: center;">
+              Nenhum áudio ou vídeo local salvo ainda. Envie pelas abas Áudios ou Vídeos para ouvir no PC e no celular.
             </div>
           </div>
         </div>
@@ -596,20 +560,21 @@
       </div>
     </div>
 
-    <!-- ABA 4: AUDIOS (ESCUTA AS CEGAS) -->
+    <!-- ABA 4: AUDIOS (ESCUTA AS CEGAS SALVA NO SERVIDOR) -->
     <div id="lib-panel-audio" class="library-panel" hidden>
       <div class="surface-panel">
-        <h3 style="font-size: 14px; margin-bottom: 10px;">Áudio Local para Escuta às Cegas</h3>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
-          <label class="dictation-btn file-picker">Escolher áudio ou vídeo
+        <h3 style="font-size: 14px; margin-bottom: 10px;">Adicionar Áudio para Escuta às Cegas</h3>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center;">
+          <input type="text" id="audio-title-input" class="select-custom" placeholder="Título opcional do áudio (ex: Episódio 04)" style="flex: 0 1 240px; min-width: 180px;">
+          <label class="dictation-btn primary file-picker">1. Enviar e Salvar Áudio (.mp3, .m4a, .wav)
             <input id="listening-audio-file" type="file" accept="audio/*,video/*" onchange="onListeningAudioSelected(event)">
           </label>
-          <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
+          <label class="dictation-btn file-picker">2. Anexar legenda (.srt/.vtt)
             <input type="file" accept=".srt,.vtt" onchange="onListeningCaptionsSelected(event)">
           </label>
         </div>
-        <p class="transcript-hint">Arquivos locais precisam ser selecionados novamente após recarregar a página.</p>
-        <p class="transcript-hint" id="listening-file-status" role="status">Selecione um arquivo. Seus arquivos ficam neste navegador.</p>
+        <p class="transcript-hint">O áudio e a legenda são salvos localmente no servidor e aparecem em Meus Materiais (funcionando após recarregar e no celular).</p>
+        <p class="transcript-hint" id="listening-file-status" role="status">Selecione um arquivo de áudio para salvar na Biblioteca.</p>
         <div style="margin-top: 12px;">
           <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'audio')">Praticar com o áudio selecionado</button>
         </div>
@@ -726,9 +691,9 @@
 
       <div id="dictation-summary" class="study-notice video-dictation-notice" role="status" hidden></div>
       <div class="study-notice video-dictation-notice">
-        <span id="dictation-session-status" role="status">Selecione um treino ou importe seu vídeo e legenda.</span>
+        <span id="dictation-session-status" role="status">Selecione um treino na Biblioteca ou comece a praticar.</span>
         <button type="button" class="dictation-btn" onclick="restartDictationSession()">Recomeçar treino</button>
-        <button type="button" class="dictation-btn" onclick="retryPendingListening()">Reenviar pendências <span id="listening-pending-count"></span></button>
+        <span id="listening-pending-count" hidden></span>
       </div>
 
       <!-- SUBMODO 2: ESCUTA AS CEGAS -->
@@ -895,12 +860,16 @@
         <div>
           <span class="listening-pill" style="color: var(--amber); border-color: color-mix(in oklab, var(--amber) 35%, transparent); background: color-mix(in oklab, var(--amber) 10%, transparent);">ANKI HUB · PIPELINE SRS</span>
           <h2>Central de Injeção e Sincronização i+1</h2>
-          <p>Governança completa da fila de Gaps, validação de frases autênticas e telemetria AnkiConnect.</p>
+          <p>Governança completa da fila de Gaps, curadoria da trava i+2, backup completo e telemetria AnkiConnect.</p>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
           <button type="button" class="dictation-btn" onclick="loadAnkiHubModule(true)">Verificar Conexão</button>
           <button type="button" class="dictation-btn" onclick="hubEnrichGaps()" id="hub-btn-enrich" style="color: var(--cyan);">Enriquecer Frases i+1</button>
           <button type="button" class="dictation-btn" onclick="hubSyncCloud()" id="hub-btn-sync">Sincronizar Nuvem</button>
+          <button type="button" class="dictation-btn" onclick="exportFullLexisBackup()">Exportar Backup</button>
+          <label class="dictation-btn file-picker" style="cursor: pointer;">Importar Backup
+            <input type="file" accept=".json,application/json" onchange="importFullLexisBackup(event)">
+          </label>
           <select id="hub-inject-limit" class="select-custom">
             <option value="5">Top 5 Gaps</option>
             <option value="10" selected>Top 10 Gaps</option>
@@ -911,54 +880,114 @@
         </div>
       </div>
 
-      <div class="kpi-grid-4 tnum">
-        <div class="kpi-card">
-          <div class="kpi-card-label">Status AnkiConnect</div>
-          <div id="hub-kpi-anki-status" class="kpi-card-val" style="font-size: 18px;">Verificando...</div>
-          <div id="hub-kpi-anki-sub" class="kpi-card-sub">Porta local 127.0.0.1:8765</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-card-label">Prontos para Injeção (i+1)</div>
-          <div id="hub-kpi-ready" class="kpi-card-val" style="color: var(--color-known);">0</div>
-          <div class="kpi-card-sub">Com frase validada e definição</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-card-label">Retidos pela Trava i+2</div>
-          <div id="hub-kpi-waiting" class="kpi-card-val" style="color: var(--amber);">0</div>
-          <div class="kpi-card-sub">Aguardando frase limpa</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-card-label">Cartões no Baralho</div>
-          <div id="hub-kpi-injected" class="kpi-card-val" style="color: var(--blue);">0</div>
-          <div id="hub-kpi-deck-total" class="kpi-card-sub">Meu Estudo Ativo</div>
+      <div style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <div class="mode-pill-toggle" role="tablist" aria-label="Visões do Anki Hub">
+          <button type="button" role="tab" class="mode-pill-btn active" id="btn-anki-sub-overview" aria-selected="true" onclick="switchAnkiHubSubtab('overview')">Visão Geral (Fila i+1)</button>
+          <button type="button" role="tab" class="mode-pill-btn" id="btn-anki-sub-curate" aria-selected="false" onclick="switchAnkiHubSubtab('curate')">Curadoria Completa &amp; Trava i+2</button>
         </div>
       </div>
 
-      <div class="anki-split-grid">
-        <div class="surface-panel">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-            <h3 style="font-size: 14px;">Fila Prioritária Pronta (Top 1k -> 10k)</h3>
-            <span id="hub-ready-caption" style="font-size: 11px; color: var(--muted);">Ordenada por frequência</span>
+      <div id="anki-overview-pane">
+        <div class="kpi-grid-4 tnum">
+          <div class="kpi-card">
+            <div class="kpi-card-label">Status AnkiConnect</div>
+            <div id="hub-kpi-anki-status" class="kpi-card-val" style="font-size: 18px;">Verificando...</div>
+            <div id="hub-kpi-anki-sub" class="kpi-card-sub">Porta local 127.0.0.1:8765</div>
           </div>
+          <div class="kpi-card">
+            <div class="kpi-card-label">Prontos para Injeção (i+1)</div>
+            <div id="hub-kpi-ready" class="kpi-card-val" style="color: var(--color-known);">0</div>
+            <div class="kpi-card-sub">Com frase validada e definição</div>
+          </div>
+          <div class="kpi-card" style="cursor: pointer;" onclick="switchAnkiHubSubtab('curate')" title="Clique para abrir e editar frases retidas">
+            <div class="kpi-card-label">Retidos pela Trava i+2</div>
+            <div id="hub-kpi-waiting" class="kpi-card-val" style="color: var(--amber);">0</div>
+            <div class="kpi-card-sub">Clique para curar frases manualmente</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-card-label">Cartões no Baralho</div>
+            <div id="hub-kpi-injected" class="kpi-card-val" style="color: var(--blue);">0</div>
+            <div id="hub-kpi-deck-total" class="kpi-card-sub">Meu Estudo Ativo</div>
+          </div>
+        </div>
+
+        <div class="anki-split-grid">
+          <div class="surface-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <h3 style="font-size: 14px;">Fila Prioritária Pronta (Top 1k -&gt; 10k)</h3>
+              <span id="hub-ready-caption" style="font-size: 11px; color: var(--muted);">Ordenada por frequência</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Deck</th>
+                  <th>Termo</th>
+                  <th>Contexto i+1</th>
+                  <th style="text-align: right;">Áudio</th>
+                </tr>
+              </thead>
+              <tbody id="hub-ready-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="surface-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <h3 style="font-size: 14px;">Últimas Injeções no Baralho</h3>
+              <span id="hub-cloud-caption" style="font-size: 11px; color: var(--muted);">Histórico auditável</span>
+            </div>
+            <div id="hub-injected-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CURADORIA COMPLETA DE GAPS E DESTRAVAMENTO i+2 -->
+      <div id="view-gaps" style="display: none;">
+        <div class="gaps-hero">
+          <div>
+            <h2>Curadoria de Gaps e Trava i+2</h2>
+            <p>Edite frases retidas manualmente, selecione itens específicos ou enriqueça automaticamente para destravar a injeção no Anki.</p>
+            <div style="margin-top: 8px; display: flex; gap: 16px; font-size: 12px; flex-wrap: wrap;">
+              <span style="color: var(--color-known); font-weight: 600;">Prontos para Injetar: <b id="gaps-stat-ready">0</b></span>
+              <span style="color: var(--color-doubt); font-weight: 600;">Aguardando Frase i+1: <b id="gaps-stat-waiting">0</b></span>
+              <span style="color: var(--blue); font-weight: 600;">Injetados: <b id="gaps-stat-injected">0</b></span>
+            </div>
+          </div>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <button type="button" class="btn-skip" style="color: var(--cyan);" onclick="enrichAllGaps()">
+              <span id="enrich-spinner" style="display:none;">... </span>Buscar Frases i+1
+            </button>
+            <select id="select-inject-qty" class="select-custom" onchange="updateInjectButtonLabel()">
+              <option value="5">Top 5</option>
+              <option value="10" selected>Top 10</option>
+              <option value="15">Top 15</option>
+              <option value="20">Top 20</option>
+              <option value="30">Top 30</option>
+              <option value="50">Top 50</option>
+              <option value="all">Todas prontas</option>
+            </select>
+            <button type="button" class="btn-inject-anki" id="btn-inject-anki-view" onclick="injectSelectedGapsToAnki()">Injetar 10 Mais Importantes</button>
+          </div>
+        </div>
+
+        <div class="false-cognate-alert" style="display: flex;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-doubt)" stroke-width="2" style="flex-shrink:0; margin-top:2px;"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span><strong>Garantia Didática i+1:</strong> Palavras sem frase autêntica ou definição válida permanecem retidas aqui até receberem uma frase limpa.</span>
+        </div>
+
+        <div class="table-container">
           <table>
             <thead>
               <tr>
-                <th>Deck</th>
-                <th>Termo</th>
-                <th>Contexto i+1</th>
-                <th style="text-align: right;">Áudio</th>
+                <th style="width: 110px;">Prioridade</th>
+                <th style="width: 140px;">Termo</th>
+                <th style="width: 80px;">Classe</th>
+                <th>Definição / Sentido</th>
+                <th>Frase Proposta e Tema</th>
+                <th style="width: 120px;">Status Anki</th>
               </tr>
             </thead>
-            <tbody id="hub-ready-tbody"></tbody>
+            <tbody id="gaps-table-body"></tbody>
           </table>
-        </div>
-
-        <div class="surface-panel">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-            <h3 style="font-size: 14px;">Últimas Injeções no Baralho</h3>
-            <span id="hub-cloud-caption" style="font-size: 11px; color: var(--muted);">Histórico auditável</span>
-          </div>
-          <div id="hub-injected-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
         </div>
       </div>
     </div>

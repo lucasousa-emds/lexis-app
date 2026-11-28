@@ -2829,6 +2829,7 @@ summary {
 #listening-dictation-mode[hidden] {
   display: none;
 }
+.topbar { position: sticky; top: 0; z-index: 200; }
 .video-player-container {
   position: relative;
   z-index: 1;
@@ -3015,7 +3016,7 @@ summary {
 }
 .library-catalog-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
   gap: 16px;
   align-items: start;
 }

@@ -1786,7 +1786,11 @@
       document.getElementById('study-navigation').hidden = !['vocab', 'listening'].includes(moduleName);
       if (moduleName === 'vocab') syncStudyNavigation('vocab');
       if (moduleName === 'listening') syncStudyNavigation(selectedListeningSubmode === 'podcast' ? 'immersion' : 'listening');
-      if (moduleName === 'library') loadMediaDecksList();
+      if (moduleName === 'library') {
+        loadMediaDecksList();
+        if (typeof loadLibraryVideos === 'function') loadLibraryVideos();
+        if (typeof loadLibraryAudios === 'function') loadLibraryAudios();
+      }
       const skipLink = document.querySelector('.skip-link');
       if (skipLink) skipLink.href = '#' + target.id;
       target.setAttribute('tabindex', '-1');
@@ -2607,17 +2611,43 @@
       activateDictationData();
       if (!local) initYouTubePlayer();
     }
-    function onLocalVideoSelected(event) {
+    async function onLocalVideoSelected(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       pauseListeningMedia();
       const video = document.getElementById('local-video-player');
-      if (localObjectURL) URL.revokeObjectURL(localObjectURL);
-      localObjectURL = URL.createObjectURL(file);
-      localMediaIdentity = mediaIdentity(file);
-      localVideoData = { title: file.name, identity: localMediaIdentity, isLocal: true, segments: [] };
+      document.getElementById('local-file-status').textContent = 'Salvando vídeo na Biblioteca...';
+      let savedUrl = '';
+      let savedId = mediaIdentity(file);
+      try {
+        const res = await fetch('/api/library/media/upload', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Filename': encodeURIComponent(file.name),
+            'X-Title': encodeURIComponent(file.name.replace(/\.[^.]+$/, '')),
+            'X-Kind': 'video',
+          },
+          body: file,
+        });
+        const up = await res.json();
+        if (res.ok && up.success && up.item) {
+          savedUrl = up.item.url;
+          savedId = up.item.id;
+          activeSavedLocalVideoId = up.item.id;
+          savedLibraryAudios = Array.isArray(up.items) ? up.items : savedLibraryAudios;
+          renderLibraryAudios();
+        }
+      } catch (_) {}
+      if (!savedUrl) {
+        if (localObjectURL) URL.revokeObjectURL(localObjectURL);
+        localObjectURL = URL.createObjectURL(file);
+        savedUrl = localObjectURL;
+      }
+      localMediaIdentity = savedId;
+      localVideoData = { title: file.name, identity: savedId, url: savedUrl, isLocal: true, segments: [] };
       activeVideoData = localVideoData;
-      video.src = localObjectURL;
+      video.src = savedUrl;
       video.onplay = startVideoWatcher;
       video.onpause = stopVideoWatcher;
       video.onended = stopVideoWatcher;
@@ -2627,7 +2657,7 @@
       };
       video.load();
       activateDictationData();
-      document.getElementById('local-file-status').textContent = 'Vídeo: ' + file.name + ' · Importe a legenda correspondente.';
+      document.getElementById('local-file-status').textContent = 'Vídeo salvo na Biblioteca: ' + file.name + ' · Anexe a legenda (.srt/.vtt) se desejar.';
     }
     function parseTimeStr(text) {
       const parts = String(text || '').trim().replace(',', '.').split(':').map(Number);
@@ -2668,6 +2698,15 @@
           audioTrackIndex = 0;
           stopListeningAudio();
           selectListeningTrack(0);
+          if (activeSavedAudioId) {
+            fetch('/api/library/audios/segments', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: activeSavedAudioId, segments }),
+            }).then(r => r.json()).then(d => {
+              if (d && d.items) { savedLibraryAudios = d.items; renderLibraryAudios(); }
+            }).catch(() => {});
+          }
         } else {
           if (data !== (source === 'local' ? localVideoData : selectedYoutubeData)) return;
           data.segments = segments;
@@ -2676,6 +2715,23 @@
             pauseListeningMedia();
             activeVideoData = data;
             activateDictationData();
+          }
+          if (source === 'youtube' && data && data.videoId) {
+            fetch('/api/library/videos/save', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ videoId: data.videoId, title: data.title || '', segments }),
+            }).then(r => r.json()).then(d => {
+              if (d && d.items) { savedLibraryVideos = d.items; renderLibraryVideos(); }
+            }).catch(() => {});
+          } else if (source === 'local' && activeSavedLocalVideoId) {
+            fetch('/api/library/audios/segments', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: activeSavedLocalVideoId, segments }),
+            }).then(r => r.json()).then(d => {
+              if (d && d.items) { savedLibraryAudios = d.items; renderLibraryAudios(); }
+            }).catch(() => {});
           }
         }
         showToast(segments.length + ' trechos importados. Confira a sincronização com seu arquivo.');
@@ -3039,11 +3095,29 @@
       listeningSends.set(key, request);
       return request;
     }
-    function saveListeningSegment(seg, source) {
-      if (!seg || !seg.en) return Promise.resolve(false);
-      return sendListeningPayload({ id: 'listening_' + listeningHash(JSON.stringify([source, seg.start, seg.end, seg.en])),
-        word: seg.en, pos: 'LISTENING', subdeck: 'listening-studio', definition_en: 'Frase de Listening: ' + seg.en,
-        definition_pt: seg.pt || '', example_1: seg.en, card_id: null, status: 'desconhecido' });
+    async function saveListeningSegment(seg, source) {
+      if (!seg || !seg.en) return false;
+      try {
+        const res = await fetch('/api/listening-inject-anki', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            en: seg.en,
+            pt: seg.pt || '',
+            sourceTitle: String(source || 'Listening'),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showToast(data.error || 'Abra o Anki Desktop com AnkiConnect ativo para enviar este trecho.', false);
+          return false;
+        }
+        showToast('Trecho enviado direto para o baralho de Listening no Anki (sem misturar no Vocabulário).');
+        return true;
+      } catch (_) {
+        showToast('Não foi possível conectar ao servidor para enviar ao Anki.', false);
+        return false;
+      }
     }
     function saveCurrentSegmentToAnki() { return saveListeningSegment(currentSegment(), activeVideoData.videoId || activeVideoData.identity || activeVideoData.title); }
     async function retryPendingListening() {
@@ -3089,16 +3163,48 @@
       if (container.children.length) return;
       for (let i = 0; i < 48; i++) { const bar = document.createElement('i'); bar.style.height = (10 + Math.abs(Math.sin(i * 1.9) * Math.cos(i * .32)) * 52) + 'px'; container.appendChild(bar); }
     }
-    function onListeningAudioSelected(event) {
+    async function onListeningAudioSelected(event) {
       const file = event.target.files && event.target.files[0];
       if (!file) return;
       stopListeningAudio();
-      if (audioObjectURL) URL.revokeObjectURL(audioObjectURL);
-      audioObjectURL = URL.createObjectURL(file);
+      const titleInput = document.getElementById('audio-title-input');
+      const customTitle = (titleInput ? titleInput.value : '').trim();
+      document.getElementById('listening-file-status').textContent = 'Salvando áudio na Biblioteca...';
+      let finalUrl = '';
+      try {
+        const res = await fetch('/api/library/media/upload', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Filename': encodeURIComponent(file.name),
+            'X-Title': encodeURIComponent(customTitle || file.name.replace(/\.[^.]+$/, '')),
+            'X-Kind': 'audio',
+          },
+          body: file,
+        });
+        const up = await res.json();
+        if (res.ok && up.success && up.item) {
+          finalUrl = up.item.url;
+          activeSavedAudioId = up.item.id;
+          activeSavedAudioTitle = up.item.title;
+          savedLibraryAudios = Array.isArray(up.items) ? up.items : savedLibraryAudios;
+          renderLibraryAudios();
+          if (titleInput) titleInput.value = '';
+        }
+      } catch (_) {}
+      if (!finalUrl) {
+        if (audioObjectURL && audioObjectURL.startsWith('blob:')) URL.revokeObjectURL(audioObjectURL);
+        finalUrl = URL.createObjectURL(file);
+        activeSavedAudioId = null;
+        activeSavedAudioTitle = file.name;
+      }
+      audioObjectURL = finalUrl;
       audioTracks = []; audioTrackIndex = 0;
       const audio = listeningAudio(); audio.src = audioObjectURL; audio.load();
-      document.getElementById('listening-file-status').textContent = file.name + ' · Importe a transcrição se quiser comparar por trecho.';
+      document.getElementById('listening-player-title').textContent = activeSavedAudioTitle || file.name;
+      document.getElementById('listening-file-status').textContent = 'Salvo em Meus Materiais: ' + (activeSavedAudioTitle || file.name) + ' · Anexe a legenda (.srt/.vtt) se quiser dividir por trechos.';
       hideListeningTranscript(); updateListeningTime();
+      showToast('Áudio salvo na Biblioteca (Meus Materiais).');
     }
     function toggleListeningPlay() { listeningAudio().paused ? startListeningAudio() : stopListeningAudio(); }
     function startListeningAudio() {
@@ -4471,14 +4577,21 @@
       if (audioTracks && audioTracks.length > 1) stepListeningTrack(1);
     }
 
+    let savedLibraryVideos = [];
+    let savedLibraryAudios = [];
+    let activeSavedAudioId = null;
+    let activeSavedAudioTitle = '';
+    let activeSavedLocalVideoId = null;
+    let activeLibraryTab = 'catalog';
+
     async function markBlindAudioNotUnderstood() {
       const audio = listeningAudio();
       const track = (audioTracks && audioTracks[audioTrackIndex]) || null;
       const curTime = audio && Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
       const payload = {
         sourceType: 'local-audio',
-        sourceId: document.getElementById('listening-track-label')?.textContent || 'local-audio',
-        sourceTitle: document.getElementById('listening-player-title')?.textContent || 'Áudio local',
+        sourceId: activeSavedAudioId || document.getElementById('listening-track-label')?.textContent || 'local-audio',
+        sourceTitle: activeSavedAudioTitle || document.getElementById('listening-player-title')?.textContent || 'Áudio local',
         start: track ? track.start : Math.max(0, curTime - 4),
         end: track ? track.end : curTime + 2,
         en: track ? (track.en || '') : '',
@@ -4524,7 +4637,47 @@
         }
         return;
       }
-      showToast('Este trecho veio de um arquivo local. Selecione o arquivo novamente na Biblioteca para reproduzir.', false);
+      const savedMedia = savedLibraryAudios.find(m => m.id === item.sourceId);
+      if (savedMedia && savedMedia.url) {
+        activeQueueItemId = item.id;
+        pauseListeningMedia();
+        if (savedMedia.kind === 'video' || item.sourceType === 'local-video') {
+          activeSavedLocalVideoId = savedMedia.id;
+          localVideoData = {
+            title: savedMedia.title,
+            identity: savedMedia.id,
+            url: savedMedia.url,
+            isLocal: true,
+            segments: [{ start: item.start, end: item.end, en: item.en || '', pt: item.pt || '' }],
+          };
+          const video = document.getElementById('local-video-player');
+          video.src = savedMedia.url;
+          video.onplay = startVideoWatcher;
+          video.onpause = stopVideoWatcher;
+          video.onended = stopVideoWatcher;
+          switchListeningSubmode('video');
+          switchVideoExerciseMode('recognition');
+          switchVideoSource('local');
+          video.onloadedmetadata = () => { loadSegment(0, true, false); };
+          video.load();
+          return;
+        }
+        activeSavedAudioId = savedMedia.id;
+        activeSavedAudioTitle = savedMedia.title;
+        audioObjectURL = savedMedia.url;
+        audioTracks = [{ start: item.start, end: item.end, en: item.en || '', pt: item.pt || '' }];
+        audioTrackIndex = 0;
+        switchListeningSubmode('audio');
+        const audio = listeningAudio();
+        audio.src = savedMedia.url;
+        audio.onloadedmetadata = () => {
+          selectListeningTrack(0);
+          startListeningAudio();
+        };
+        audio.load();
+        return;
+      }
+      showToast('Este trecho veio de um arquivo local antigo não salvo. Envie o arquivo na Biblioteca para salvá-lo permanentemente.', false);
     }
 
     async function logQueueItemHit(id) {
@@ -4572,9 +4725,6 @@
       }
     }
 
-    let savedLibraryVideos = [];
-    let activeLibraryTab = 'catalog';
-
     function switchLibraryTab(tab, persist = true) {
       if (!['catalog', 'books', 'videos', 'audio'].includes(tab)) return;
       activeLibraryTab = tab;
@@ -4594,16 +4744,19 @@
       const descs = {
         catalog: 'Acesse seus materiais salvos em 1 clique ou use as abas acima para importar livros, vídeos e áudios.',
         books: 'Envie um livro (.epub), legenda (.srt/.vtt) ou cole um texto para gerar um deck com meta de 95% de cobertura.',
-        videos: 'Salve links do YouTube permanentemente na Biblioteca ou carregue um vídeo local (.mp4 + .srt) para praticar no Listening.',
-        audio: 'Selecione um arquivo de áudio local e legenda opcional para treinar Escuta às Cegas.'
+        videos: 'Salve links do YouTube permanentemente na Biblioteca ou envie um vídeo local (.mp4 + .srt) para praticar no Listening.',
+        audio: 'Envie um arquivo de áudio local e legenda opcional — ficam salvos na Biblioteca para ouvir no PC e no celular.'
       };
       const descEl = document.getElementById('library-tab-desc');
       if (descEl) descEl.textContent = descs[tab];
       if (tab === 'catalog') {
         loadMediaDecksList();
         loadLibraryVideos();
+        loadLibraryAudios();
       } else if (tab === 'videos') {
         loadLibraryVideos();
+      } else if (tab === 'audio') {
+        loadLibraryAudios();
       }
     }
 
@@ -4624,24 +4777,25 @@
       }
       const emptyHtml = '<div style="font-size: 12px; color: var(--muted); padding: 14px; border: 1px dashed var(--line); border-radius: 10px; text-align: center;">Nenhum vídeo salvo ainda. Adicione um link do YouTube na aba Vídeos para abrir em 1 clique no Listening.</div>';
       const cardsHtml = savedLibraryVideos.length
-        ? savedLibraryVideos.map(v => `
-            <article class="library-video-card" data-video-id="${escapeListeningHtml(v.videoId)}">
-              <div class="library-video-meta">
-                <span class="listening-queue-source">YouTube</span>
-                <strong style="color: var(--text);">${escapeListeningHtml(v.title)}</strong>
-                <span style="font-family: var(--font-mono); font-size: 11px;">${escapeListeningHtml(v.videoId)}</span>
-              </div>
-              <div class="library-video-actions">
-                <button type="button" class="dictation-btn primary" onclick="openSavedLibraryVideo('${escapeListeningHtml(v.videoId)}', '${escapeListeningHtml(v.title)}')">Praticar Listening</button>
-                <button type="button" class="dictation-btn" onclick="deleteSavedLibraryVideo('${escapeListeningHtml(v.videoId)}')" style="margin-left: auto; color: var(--muted);">Remover</button>
-              </div>
-            </article>
-          `).join('')
+        ? savedLibraryVideos.map(v => {
+            const segCount = Array.isArray(v.segments) && v.segments.length ? ` · ${v.segments.length} trechos SRT` : '';
+            return `
+              <article class="library-video-card" data-video-id="${escapeListeningHtml(v.videoId)}">
+                <div class="library-video-meta">
+                  <span class="listening-queue-source">YouTube</span>
+                  <strong style="color: var(--text);">${escapeListeningHtml(v.title)}</strong>
+                  <span style="font-family: var(--font-mono); font-size: 11px;">${escapeListeningHtml(v.videoId)}${segCount}</span>
+                </div>
+                <div class="library-video-actions">
+                  <button type="button" class="dictation-btn primary" onclick="openSavedLibraryVideo('${escapeListeningHtml(v.videoId)}')">Praticar Listening</button>
+                  <button type="button" class="dictation-btn" onclick="deleteSavedLibraryVideo('${escapeListeningHtml(v.videoId)}')" style="margin-left: auto; color: var(--muted);">Remover</button>
+                </div>
+              </article>
+            `;
+          }).join('')
         : emptyHtml;
       const catEl = document.getElementById('library-videos-catalog');
-      const listEl = document.getElementById('library-videos-list');
       if (catEl) catEl.innerHTML = cardsHtml;
-      if (listEl) listEl.innerHTML = cardsHtml;
     }
 
     async function saveAndLoadYoutubeVideo() {
@@ -4663,12 +4817,13 @@
         if (titleInput) titleInput.value = '';
         const item = data.item;
         pauseListeningMedia();
-        selectedYoutubeData = { videoId: item.videoId, title: item.title, segments: [] };
+        const savedSegs = Array.isArray(item.segments) ? item.segments : [];
+        selectedYoutubeData = { videoId: item.videoId, title: item.title, segments: savedSegs };
         if (VideoController.isLocal) switchVideoSource('youtube');
         else { activeVideoData = selectedYoutubeData; activateDictationData(); }
         if (ytReady && ytPlayer && typeof ytPlayer.cueVideoById === 'function') ytPlayer.cueVideoById(item.videoId);
         else initYouTubePlayer();
-        fetchYoutubeTranscript(item.videoId);
+        if (!savedSegs.length) fetchYoutubeTranscript(item.videoId);
         switchLibraryTab('catalog');
         showToast(`Vídeo “${item.title}” salvo em Meus Materiais.`);
       } catch (err) {
@@ -4676,18 +4831,21 @@
       }
     }
 
-    function openSavedLibraryVideo(videoId, title) {
+    function openSavedLibraryVideo(videoId) {
       if (!videoId) return;
+      const saved = savedLibraryVideos.find(v => v.videoId === videoId);
+      const title = (saved && saved.title) || videoId;
+      const savedSegs = saved && Array.isArray(saved.segments) ? structuredClone(saved.segments) : [];
       pauseListeningMedia();
-      selectedYoutubeData = { videoId, title: title || videoId, segments: [] };
+      selectedYoutubeData = { videoId, title, segments: savedSegs };
       switchStudyMode('listening', 'video');
       switchVideoExerciseMode('recognition');
       if (VideoController.isLocal) switchVideoSource('youtube');
       else { activeVideoData = selectedYoutubeData; activateDictationData(); }
       if (ytReady && ytPlayer && typeof ytPlayer.cueVideoById === 'function') ytPlayer.cueVideoById(videoId);
       else initYouTubePlayer();
-      fetchYoutubeTranscript(videoId);
-      showToast(`Abrindo “${title || videoId}” no Listening...`);
+      if (!savedSegs.length) fetchYoutubeTranscript(videoId);
+      showToast(`Abrindo “${title}” no Listening...`);
     }
 
     async function deleteSavedLibraryVideo(videoId) {
@@ -4707,6 +4865,148 @@
       }
     }
 
+    async function loadLibraryAudios() {
+      try {
+        const res = await fetch('/api/library/audios', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        savedLibraryAudios = Array.isArray(data.items) ? data.items : [];
+        renderLibraryAudios();
+      } catch (_) {}
+    }
+
+    function renderLibraryAudios() {
+      const countEl = document.getElementById('library-audios-count');
+      if (countEl) {
+        countEl.textContent = `${savedLibraryAudios.length} ${savedLibraryAudios.length === 1 ? 'arquivo' : 'arquivos'}`;
+      }
+      const catEl = document.getElementById('library-audios-catalog');
+      if (!catEl) return;
+      if (!savedLibraryAudios.length) {
+        catEl.innerHTML = '<div style="font-size: 12px; color: var(--muted); padding: 14px; border: 1px dashed var(--line); border-radius: 10px; text-align: center;">Nenhum áudio ou vídeo local salvo ainda. Envie pelas abas Áudios ou Vídeos para ouvir no PC e no celular.</div>';
+        return;
+      }
+      catEl.innerHTML = savedLibraryAudios.map(a => {
+        const isVid = a.kind === 'video';
+        const badge = isVid ? 'Vídeo Local' : 'Áudio Local';
+        const mb = ((a.sizeBytes || 0) / (1024 * 1024)).toFixed(1);
+        const segTxt = Array.isArray(a.segments) && a.segments.length ? ` · ${a.segments.length} trechos` : '';
+        return `
+          <article class="library-video-card" data-audio-id="${escapeListeningHtml(a.id)}">
+            <div class="library-video-meta">
+              <span class="listening-queue-source">${badge}</span>
+              <strong style="color: var(--text);">${escapeListeningHtml(a.title)}</strong>
+              <span>${mb} MB${segTxt}</span>
+            </div>
+            <div class="library-video-actions">
+              <button type="button" class="dictation-btn primary" onclick="openSavedLibraryAudio('${escapeListeningHtml(a.id)}')">Praticar Listening</button>
+              <button type="button" class="dictation-btn" onclick="deleteSavedLibraryAudio('${escapeListeningHtml(a.id)}')" style="margin-left: auto; color: var(--muted);">Remover</button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function openSavedLibraryAudio(id) {
+      const item = savedLibraryAudios.find(a => a.id === id);
+      if (!item || !item.url) return;
+      pauseListeningMedia();
+      const segs = Array.isArray(item.segments) ? structuredClone(item.segments) : [];
+      if (item.kind === 'video') {
+        activeSavedLocalVideoId = item.id;
+        localVideoData = { title: item.title, identity: item.id, url: item.url, isLocal: true, segments: segs };
+        const video = document.getElementById('local-video-player');
+        video.src = item.url;
+        video.onplay = startVideoWatcher;
+        video.onpause = stopVideoWatcher;
+        video.onended = stopVideoWatcher;
+        switchStudyMode('listening', 'video');
+        switchVideoExerciseMode('recognition');
+        switchVideoSource('local');
+        video.load();
+        showToast(`Abrindo vídeo local “${item.title}” no Listening...`);
+        return;
+      }
+      activeSavedAudioId = item.id;
+      activeSavedAudioTitle = item.title;
+      audioObjectURL = item.url;
+      audioTracks = segs;
+      audioTrackIndex = 0;
+      switchStudyMode('listening', 'audio');
+      const audio = listeningAudio();
+      audio.src = item.url;
+      document.getElementById('listening-player-title').textContent = item.title;
+      audio.onloadedmetadata = () => {
+        if (audioTracks.length) selectListeningTrack(0);
+        updateListeningTime();
+      };
+      audio.load();
+      hideListeningTranscript();
+      showToast(`Abrindo áudio “${item.title}” em Escuta às Cegas...`);
+    }
+
+    async function deleteSavedLibraryAudio(id) {
+      try {
+        const res = await fetch('/api/library/audios/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        savedLibraryAudios = Array.isArray(data.items) ? data.items : [];
+        renderLibraryAudios();
+        showToast('Arquivo removido da Biblioteca.');
+      } catch (_) {
+        showToast('Não foi possível remover o arquivo.', false);
+      }
+    }
+
+    function switchAnkiHubSubtab(sub) {
+      if (!['overview', 'curate'].includes(sub)) return;
+      const ovPane = document.getElementById('anki-overview-pane');
+      const curPane = document.getElementById('view-gaps');
+      const btnOv = document.getElementById('btn-anki-sub-overview');
+      const btnCur = document.getElementById('btn-anki-sub-curate');
+      if (ovPane) ovPane.style.display = sub === 'overview' ? 'block' : 'none';
+      if (curPane) curPane.style.display = sub === 'curate' ? 'flex' : 'none';
+      if (btnOv) { btnOv.classList.toggle('active', sub === 'overview'); btnOv.setAttribute('aria-selected', String(sub === 'overview')); }
+      if (btnCur) { btnCur.classList.toggle('active', sub === 'curate'); btnCur.setAttribute('aria-selected', String(sub === 'curate')); }
+      if (sub === 'curate') loadGapsView();
+      else loadAnkiHubModule(false);
+    }
+
+    function exportFullLexisBackup() {
+      window.location.href = '/api/backup/export';
+      showToast('Gerando download do backup completo (Vocabulário + Listening + Biblioteca)...');
+    }
+
+    async function importFullLexisBackup(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const res = await fetch('/api/backup/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parsed),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || 'Falha ao importar backup.');
+        showToast(data.message || 'Backup completo restaurado com sucesso!');
+        fetchStatus();
+        loadAnkiHubModule(false);
+        loadListeningQueue();
+        loadLibraryVideos();
+        loadLibraryAudios();
+        loadMediaDecksList(true);
+      } catch (err) {
+        showToast(err && err.message ? err.message : 'Arquivo de backup inválido.', false);
+      } finally {
+        event.target.value = '';
+      }
+    }
+
     (function initLexisTheme() {
       let saved = 'original';
       try { saved = localStorage.getItem('lexis_theme') || saved; } catch (_) {}
@@ -4722,6 +5022,7 @@
       switchLibraryTab(libTab, false);
       loadListeningQueue();
       loadLibraryVideos();
+      loadLibraryAudios();
     })();
 
     (function initLocalLiveReload() {

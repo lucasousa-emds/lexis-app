@@ -44,6 +44,9 @@ LISTENING_QUEUE_FILE = os.path.join(PERSISTENT_DATA_DIR, "listening_queue.json")
 LISTENING_QUEUE_LOCK = threading.RLock()
 LIBRARY_VIDEOS_FILE = os.path.join(PERSISTENT_DATA_DIR, "library_videos.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_videos.json")
 LIBRARY_VIDEOS_LOCK = threading.RLock()
+LIBRARY_AUDIOS_FILE = os.path.join(PERSISTENT_DATA_DIR, "library_audios.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_audios.json")
+LIBRARY_AUDIOS_LOCK = threading.RLock()
+LIBRARY_MEDIA_DIR = os.path.join(PERSISTENT_DATA_DIR, "library_media") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_media")
 MEDIA_DECKS_DIR = os.path.join(PERSISTENT_DATA_DIR, "media_decks") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "media_decks")
 MWLD_FILE = os.path.join(WORKSPACE_DIR, "mwld_source", "notes.csv")
 TRANS_CACHE_FILE = os.path.join(WORKSPACE_DIR, "mwld_source", "translations_cache.json")
@@ -291,29 +294,68 @@ def save_library_videos(items):
         os.replace(tmp_path, LIBRARY_VIDEOS_FILE)
 
 
+def fetch_youtube_oembed_title(video_id):
+    try:
+        oembed_url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+        req = urllib.request.Request(oembed_url, headers={"User-Agent": "Lexis-Suite/2.0"})
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            meta = json.loads(resp.read().decode("utf-8"))
+            title = (meta.get("title") or "").strip()
+            if title:
+                return title
+    except Exception:
+        pass
+    return ""
+
+
+def _sanitize_segments(raw_segments):
+    if not isinstance(raw_segments, list):
+        return None
+    cleaned = []
+    for seg in raw_segments[:5000]:
+        if not isinstance(seg, dict):
+            continue
+        start = _normalize_float(seg.get("start"), 0.0)
+        end = _normalize_float(seg.get("end"), start)
+        en = str(seg.get("en") or "").strip()
+        pt = str(seg.get("pt") or "").strip()
+        if end > start and en:
+            cleaned.append({"start": start, "end": end, "en": en, "pt": pt})
+    return cleaned
+
+
 def upsert_library_video(data):
     raw_id = data.get("videoId") or data.get("url") or ""
     video_id = extract_youtube_video_id(raw_id)
     if not video_id:
         return None, "URL ou ID do YouTube invalido."
-    title = (data.get("title") or "").strip() or f"Vídeo YouTube ({video_id})"
+    explicit_title = (data.get("title") or "").strip()
     url = f"https://www.youtube.com/watch?v={video_id}"
+    segments = _sanitize_segments(data.get("segments"))
     now = _now_iso()
     with LIBRARY_VIDEOS_LOCK:
         items = load_library_videos()
         existing = next((it for it in items if it.get("videoId") == video_id), None)
         if existing is not None:
-            if (data.get("title") or "").strip():
-                existing["title"] = title
+            if explicit_title:
+                existing["title"] = explicit_title
+            elif str(existing.get("title") or "").startswith("Vídeo YouTube ("):
+                auto_title = fetch_youtube_oembed_title(video_id)
+                if auto_title:
+                    existing["title"] = auto_title
+            if segments is not None:
+                existing["segments"] = segments
             existing["url"] = url
             existing["updatedAt"] = now
             target = existing
         else:
+            resolved_title = explicit_title or fetch_youtube_oembed_title(video_id) or f"Vídeo YouTube ({video_id})"
             target = {
                 "id": "yt_" + video_id,
                 "videoId": video_id,
-                "title": title,
+                "title": resolved_title,
                 "url": url,
+                "segments": segments or [],
                 "createdAt": now,
                 "updatedAt": now,
             }
@@ -334,6 +376,120 @@ def delete_library_video(video_id):
             return False
         save_library_videos(items)
         return True
+
+
+def load_library_audios():
+    with LIBRARY_AUDIOS_LOCK:
+        if not os.path.exists(LIBRARY_AUDIOS_FILE):
+            return []
+        try:
+            with open(LIBRARY_AUDIOS_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+                return raw["items"]
+            if isinstance(raw, list):
+                return raw
+            return []
+        except Exception:
+            return []
+
+
+def save_library_audios(items):
+    with LIBRARY_AUDIOS_LOCK:
+        parent = os.path.dirname(os.path.abspath(LIBRARY_AUDIOS_FILE))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp_path = LIBRARY_AUDIOS_FILE + ".tmp"
+        payload = {"version": 1, "updatedAt": _now_iso(), "items": items}
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, LIBRARY_AUDIOS_FILE)
+
+
+def save_uploaded_library_media(raw_bytes, orig_filename, title="", kind="audio"):
+    if not raw_bytes:
+        return None, "Arquivo vazio."
+    safe_orig = os.path.basename(orig_filename or "media.mp3")
+    ext = os.path.splitext(safe_orig)[1].lower()
+    allowed_exts = {".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".webm", ".mp4", ".mov"}
+    if ext not in allowed_exts:
+        ext = ".mp3" if kind == "audio" else ".mp4"
+    import hashlib
+    digest = hashlib.sha1(raw_bytes[:65536] + str(len(raw_bytes)).encode("utf-8") + safe_orig.encode("utf-8")).hexdigest()[:12]
+    media_kind = "video" if kind == "video" else "audio"
+    item_id = f"lib_{media_kind}_{digest}"
+    stored_name = f"{item_id}{ext}"
+    os.makedirs(LIBRARY_MEDIA_DIR, exist_ok=True)
+    dest_path = os.path.join(LIBRARY_MEDIA_DIR, stored_name)
+    with open(dest_path, "wb") as f:
+        f.write(raw_bytes)
+    clean_title = (title or "").strip() or os.path.splitext(safe_orig)[0]
+    now = _now_iso()
+    with LIBRARY_AUDIOS_LOCK:
+        items = load_library_audios()
+        existing = next((it for it in items if it.get("id") == item_id), None)
+        if existing is not None:
+            existing["title"] = clean_title
+            existing["filename"] = stored_name
+            existing["origName"] = safe_orig
+            existing["sizeBytes"] = len(raw_bytes)
+            existing["kind"] = media_kind
+            existing["url"] = f"/library-media/{stored_name}"
+            existing["updatedAt"] = now
+            target = existing
+        else:
+            target = {
+                "id": item_id,
+                "kind": media_kind,
+                "title": clean_title,
+                "filename": stored_name,
+                "origName": safe_orig,
+                "sizeBytes": len(raw_bytes),
+                "url": f"/library-media/{stored_name}",
+                "segments": [],
+                "createdAt": now,
+                "updatedAt": now,
+            }
+            items.insert(0, target)
+        save_library_audios(items)
+        return target, None
+
+
+def update_library_audio_segments(item_id, raw_segments):
+    segments = _sanitize_segments(raw_segments)
+    if segments is None:
+        return None, "segments invalido"
+    with LIBRARY_AUDIOS_LOCK:
+        items = load_library_audios()
+        existing = next((it for it in items if it.get("id") == item_id), None)
+        if existing is None:
+            return None, "item_not_found"
+        existing["segments"] = segments
+        existing["updatedAt"] = _now_iso()
+        save_library_audios(items)
+        return existing, None
+
+
+def delete_library_audio(item_id):
+    cid = (item_id or "").strip()
+    if not cid:
+        return False
+    with LIBRARY_AUDIOS_LOCK:
+        items = load_library_audios()
+        target = next((it for it in items if it.get("id") == cid), None)
+        if target is None:
+            return False
+        items = [it for it in items if it.get("id") != cid]
+        save_library_audios(items)
+    fname = os.path.basename(target.get("filename") or "")
+    if fname:
+        fpath = os.path.join(LIBRARY_MEDIA_DIR, fname)
+        if os.path.exists(fpath):
+            try:
+                os.remove(fpath)
+            except Exception:
+                pass
+    return True
 
 def get_typesafe_key():
     key = os.environ.get("TYPESAFE_API_KEY", "")
@@ -2118,17 +2274,27 @@ class RequestHandler(BaseHTTPRequestHandler):
         elif path == "/api/dev-watch":
             self.handle_api_dev_watch()
         elif path == "/api/export-knowledge-map":
-            self.send_json(KNOWLEDGE_MAP)
+            self.send_json({
+                **KNOWLEDGE_MAP,
+                "listening_queue": load_listening_queue(),
+                "library_videos": load_library_videos(),
+            })
+        elif path == "/api/backup/export":
+            self.handle_api_backup_export()
         elif path == "/api/youtube-transcript":
             self.handle_api_youtube_transcript(query)
         elif path == "/api/listening-queue":
             self.handle_api_listening_queue_get()
         elif path == "/api/library/videos":
             self.handle_api_library_videos_get()
+        elif path == "/api/library/audios":
+            self.handle_api_library_audios_get()
         elif path.startswith("/static/"):
             self.serve_static(path)
         elif path.startswith("/media/"):
             self.serve_media(path)
+        elif path.startswith("/library-media/"):
+            self.serve_library_media(path)
         elif path == "/favicon.ico":
             self.send_response(204)
             self.end_headers()
@@ -2142,6 +2308,9 @@ class RequestHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         length = int(self.headers.get("Content-Length", 0))
+        if path == "/api/library/media/upload":
+            self.handle_api_library_media_upload(length)
+            return
         body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
         try:
             data = json.loads(body)
@@ -2192,6 +2361,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.handle_api_library_videos_save(data)
         elif path == "/api/library/videos/delete":
             self.handle_api_library_videos_delete(data)
+        elif path == "/api/library/audios/segments":
+            self.handle_api_library_audios_segments(data)
+        elif path == "/api/library/audios/delete":
+            self.handle_api_library_audios_delete(data)
+        elif path == "/api/backup/import":
+            self.handle_api_backup_import(data)
+        elif path == "/api/listening-inject-anki":
+            self.handle_api_listening_inject_anki(data)
         else:
             self.send_response(404)
             self.end_headers()
@@ -2451,6 +2628,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                 local_vocab = KNOWLEDGE_MAP.setdefault("mapa_vocabulario", {})
                 pulled_updates = merge_vocabulary_maps(local_vocab, cloud_vocab)
             save_knowledge_map_memory()
+            if isinstance(cloud_data.get("listening_queue"), list):
+                for cq in cloud_data["listening_queue"]:
+                    if isinstance(cq, dict):
+                        upsert_listening_queue_item(cq)
+            if isinstance(cloud_data.get("library_videos"), list):
+                for cv in cloud_data["library_videos"]:
+                    if isinstance(cv, dict):
+                        upsert_library_video(cv)
 
             # Enviar deltas locais de volta para a nuvem via /api/batch-evaluate (compativel com qualquer revisao do container)
             c_sids = {}
@@ -4080,6 +4265,181 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         removed = delete_library_video(vid)
         self.send_json({"success": True, "removed": removed, "items": load_library_videos()})
+
+    def handle_api_library_audios_get(self):
+        self.send_json({"success": True, "items": load_library_audios()})
+
+    def handle_api_library_media_upload(self, length):
+        if length <= 0:
+            self.send_json({"success": False, "error": "Conteudo vazio"}, 400)
+            return
+        raw_bytes = self.rfile.read(length)
+        orig_name = urllib.parse.unquote(self.headers.get("X-Filename", "audio.mp3"))
+        title = urllib.parse.unquote(self.headers.get("X-Title", ""))
+        kind = (self.headers.get("X-Kind", "audio") or "audio").strip().lower()
+        item, err = save_uploaded_library_media(raw_bytes, orig_name, title=title, kind=kind)
+        if err:
+            self.send_json({"success": False, "error": err}, 400)
+            return
+        self.send_json({"success": True, "item": item, "items": load_library_audios()})
+
+    def handle_api_library_audios_segments(self, data):
+        if not isinstance(data, dict):
+            self.send_json({"success": False, "error": "payload invalido"}, 400)
+            return
+        item, err = update_library_audio_segments(data.get("id") or "", data.get("segments"))
+        if err:
+            code = 404 if err == "item_not_found" else 400
+            self.send_json({"success": False, "error": err}, code)
+            return
+        self.send_json({"success": True, "item": item, "items": load_library_audios()})
+
+    def handle_api_library_audios_delete(self, data):
+        aid = (data.get("id") or "").strip() if isinstance(data, dict) else ""
+        if not aid:
+            self.send_json({"success": False, "error": "id obrigatorio"}, 400)
+            return
+        removed = delete_library_audio(aid)
+        self.send_json({"success": True, "removed": removed, "items": load_library_audios()})
+
+    def serve_library_media(self, path):
+        filename = os.path.basename(urllib.parse.unquote(path[len("/library-media/"):]))
+        filepath = os.path.join(LIBRARY_MEDIA_DIR, filename)
+        if not os.path.exists(filepath):
+            self.send_response(404)
+            self.end_headers()
+            return
+        ext = os.path.splitext(filename)[1].lower()
+        mime_map = {
+            ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
+            ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac",
+            ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+        }
+        ctype = mime_map.get(ext, "application/octet-stream")
+        file_size = os.path.getsize(filepath)
+        range_hdr = self.headers.get("Range")
+        try:
+            if range_hdr and range_hdr.startswith("bytes="):
+                m = re.match(r"bytes=(\d*)-(\d*)", range_hdr)
+                if m:
+                    start = int(m.group(1)) if m.group(1) else 0
+                    end = int(m.group(2)) if m.group(2) else (file_size - 1)
+                    start = max(0, min(start, file_size - 1))
+                    end = max(start, min(end, file_size - 1))
+                    chunk_len = end - start + 1
+                    with open(filepath, "rb") as f:
+                        f.seek(start)
+                        chunk = f.read(chunk_len)
+                    self.send_response(206)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
+                    self.send_header("Content-Length", str(len(chunk)))
+                    self.end_headers()
+                    self.wfile.write(chunk)
+                    return
+            with open(filepath, "rb") as f:
+                content = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(len(content)))
+            self.end_headers()
+            self.wfile.write(content)
+        except Exception:
+            pass
+
+    def handle_api_backup_export(self):
+        bundle = {
+            "version": 2,
+            "exportedAt": _now_iso(),
+            "knowledge_map": KNOWLEDGE_MAP,
+            "listening_queue": load_listening_queue(),
+            "library_videos": load_library_videos(),
+            "library_audios_meta": load_library_audios(),
+            "media_decks": list(MEDIA_DECKS.values()),
+        }
+        res = json.dumps(bundle, ensure_ascii=False, indent=2).encode("utf-8")
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Disposition", f'attachment; filename="lexis_backup_{stamp}.json"')
+        self.send_header("Content-Length", str(len(res)))
+        self.end_headers()
+        self.wfile.write(res)
+
+    def handle_api_backup_import(self, data):
+        if not isinstance(data, dict):
+            self.send_json({"success": False, "error": "Backup JSON invalido"}, 400)
+            return
+        km_in = data.get("knowledge_map")
+        if isinstance(km_in, dict) and isinstance(km_in.get("mapa_vocabulario"), dict):
+            with LOCK:
+                target_vocab = KNOWLEDGE_MAP.setdefault("mapa_vocabulario", {})
+                merge_vocabulary_maps(target_vocab, km_in["mapa_vocabulario"])
+            save_knowledge_map_memory()
+        elif isinstance(data.get("mapa_vocabulario"), dict):
+            with LOCK:
+                target_vocab = KNOWLEDGE_MAP.setdefault("mapa_vocabulario", {})
+                merge_vocabulary_maps(target_vocab, data["mapa_vocabulario"])
+            save_knowledge_map_memory()
+        if isinstance(data.get("listening_queue"), list):
+            for lq in data["listening_queue"]:
+                if isinstance(lq, dict):
+                    upsert_listening_queue_item(lq)
+        if isinstance(data.get("library_videos"), list):
+            for lv in data["library_videos"]:
+                if isinstance(lv, dict):
+                    upsert_library_video(lv)
+        if isinstance(data.get("media_decks"), list):
+            os.makedirs(MEDIA_DECKS_DIR, exist_ok=True)
+            for md in data["media_decks"]:
+                if isinstance(md, dict) and md.get("slug"):
+                    slug = re.sub(r"[^a-zA-Z0-9_-]", "", str(md["slug"]))
+                    if slug:
+                        MEDIA_DECKS[slug] = md
+                        with open(os.path.join(MEDIA_DECKS_DIR, f"{slug}.json"), "w", encoding="utf-8") as f:
+                            json.dump(md, f, ensure_ascii=False, indent=2)
+        self.send_json({
+            "success": True,
+            "message": "Backup completo restaurado e mesclado com sucesso!",
+        })
+
+    def handle_api_listening_inject_anki(self, data):
+        en = (data.get("en") or "").strip() if isinstance(data, dict) else ""
+        pt = (data.get("pt") or "").strip() if isinstance(data, dict) else ""
+        source_title = (data.get("sourceTitle") or "Listening").strip() if isinstance(data, dict) else "Listening"
+        if not en:
+            self.send_json({"success": False, "error": "Trecho sem transcricao para enviar ao Anki."}, 400)
+            return
+        try:
+            invoke_anki("version")
+        except Exception:
+            self.send_json({
+                "success": False,
+                "error": "Abra o Anki Desktop com AnkiConnect ativo para enviar o trecho direto ao baralho.",
+            }, 200)
+            return
+        try:
+            target_deck = "\U0001f1ec\U0001f1e7 Ingl\u00eas::\U0001f3a7 Listening"
+            invoke_anki("createDeck", deck=target_deck)
+            models = invoke_anki("modelNames") or []
+            model_name = "Basic" if "Basic" in models else ("Básico" if "Básico" in models else (models[0] if models else "Basic"))
+            field_names = invoke_anki("modelFieldNames", modelName=model_name) or ["Front", "Back"]
+            f_front = field_names[0]
+            f_back = field_names[1] if len(field_names) > 1 else field_names[0]
+            back_html = f"<b>{en}</b>" + (f"<br><span style='opacity:0.8'>{pt}</span>" if pt else "") + f"<br><small style='opacity:0.65'>{source_title}</small>"
+            note = {
+                "deckName": target_deck,
+                "modelName": model_name,
+                "fields": {f_front: f"[Listening · {source_title}]<br>{en}", f_back: back_html},
+                "options": {"allowDuplicate": False},
+                "tags": ["lexis_listening"],
+            }
+            note_id = invoke_anki("addNote", note=note)
+            self.send_json({"success": True, "noteId": note_id, "deck": target_deck})
+        except Exception as e:
+            self.send_json({"success": False, "error": str(e)}, 200)
 
     def handle_api_enrich_gaps(self, data):
         vocab_map = KNOWLEDGE_MAP.get("mapa_vocabulario", {})

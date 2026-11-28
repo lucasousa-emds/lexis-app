@@ -9,3 +9,7 @@ __pycache__/
 *.bak*
 
 media_decks/
+library_media/
+listening_queue.json
+library_videos.json
+library_audios.json
