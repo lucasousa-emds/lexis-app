@@ -11,6 +11,7 @@
     // Inicialização Inteligente: Carrega automaticamente o deck ativo em estudo (não concluído)
     document.addEventListener("DOMContentLoaded", async () => {
       setupKeyboardShortcuts();
+      switchModule('study');
 
       const statusData = await fetchStatus();
 
@@ -30,6 +31,7 @@
       }
 
       select.value = targetDeck;
+      updateDeckPickerButton();
       localStorage.setItem("lexi_selected_subdeck", targetDeck);
 
       await loadWords(0);
@@ -1735,17 +1737,39 @@
     // ==========================================
     const moduleNamesMap = {
       vocab: { name: "Estudar", sub: "/ Modo Foco e Grade", color: "var(--cyan)" },
-      listening: { name: "Mídia", sub: "/ Livros, Vídeo e Podcast", color: "var(--purple)" },
+      listening: { name: "Estudar", sub: "/ Listening", color: "var(--purple)" },
+      library: { name: "Biblioteca", sub: "/ Materiais", color: "var(--purple)" },
       anki: { name: "Anki", sub: "/ Fila e Injeção SRS", color: "var(--amber)" },
       analytics: { name: "Progresso", sub: "/ Cobertura CEFR e Obras", color: "var(--blue)" }
     };
 
+    let lastStudyMode = 'vocab';
+    let lastListeningMode = 'video';
+    try {
+      const saved = localStorage.getItem('lexis_study_mode');
+      if (['vocab', 'listening', 'immersion'].includes(saved)) lastStudyMode = saved;
+      if (localStorage.getItem('lexis_listening_mode') === 'audio') lastListeningMode = 'audio';
+    } catch (_) {}
+
+    function syncStudyNavigation(mode) {
+      lastStudyMode = mode;
+      try { localStorage.setItem('lexis_study_mode', mode); } catch (_) {}
+      document.querySelectorAll('[data-study]').forEach(button => {
+        button.classList.toggle('active', button.dataset.study === mode);
+        button.setAttribute('aria-pressed', String(button.dataset.study === mode));
+      });
+    }
+
+    function switchStudyMode(mode, listeningMode) {
+      if (!['vocab', 'listening', 'immersion'].includes(mode)) return;
+      if (mode === 'vocab') { switchModule('vocab'); return; }
+      switchListeningSubmode(mode === 'immersion' ? 'podcast' : (listeningMode || lastListeningMode));
+      switchModule('listening');
+    }
+
     function switchModule(moduleName) {
-      if (moduleName === 'media') {
-        switchModule('listening');
-        switchListeningSubmode('books');
-        return;
-      }
+      if (moduleName === 'study') { switchStudyMode(lastStudyMode); return; }
+      if (moduleName === 'media') moduleName = 'library';
       const target = document.getElementById('view-module-' + moduleName);
       if (!target) return;
       pauseListeningMedia();
@@ -1755,10 +1779,17 @@
         view.classList.toggle('active', active);
       });
       document.querySelectorAll('.topbar .tab, .bottom-nav .tab').forEach(btn => {
-        const active = btn.dataset.module === moduleName;
+        const active = btn.dataset.module === (['vocab', 'listening'].includes(moduleName) ? 'study' : moduleName);
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-current', active ? 'page' : 'false');
       });
+      document.getElementById('study-navigation').hidden = !['vocab', 'listening'].includes(moduleName);
+      if (moduleName === 'vocab') syncStudyNavigation('vocab');
+      if (moduleName === 'listening') syncStudyNavigation(selectedListeningSubmode === 'podcast' ? 'immersion' : 'listening');
+      if (moduleName === 'library') loadMediaDecksList();
+      const skipLink = document.querySelector('.skip-link');
+      if (skipLink) skipLink.href = '#' + target.id;
+      target.setAttribute('tabindex', '-1');
       const info = moduleNamesMap[moduleName];
       const crumbMod = document.getElementById('breadcrumb-module-name');
       const crumbSub = document.getElementById('breadcrumb-subview');
@@ -2468,11 +2499,17 @@
       VideoController.setSpeed(speeds[(speeds.indexOf(currentDictationSpeed) + 1) % speeds.length]);
     }
     function switchListeningSubmode(submode) {
-      if (!['books', 'video', 'audio', 'podcast'].includes(submode)) return;
+      if (submode === 'books') { switchModule('library'); return; }
+      if (!['video', 'audio', 'podcast'].includes(submode)) return;
       pauseListeningMedia();
       selectedListeningSubmode = submode;
-      const booksContainer = document.getElementById('submode-books-container');
-      if (booksContainer) booksContainer.style.display = submode === 'books' ? 'block' : 'none';
+      if (submode !== 'podcast') {
+        lastListeningMode = submode;
+        try { localStorage.setItem('lexis_listening_mode', submode); } catch (_) {}
+      }
+      if (isListeningVisible()) syncStudyNavigation(submode === 'podcast' ? 'immersion' : 'listening');
+      document.querySelector('.listening-title-row .mode-pill-toggle').hidden = submode === 'podcast';
+      document.querySelector('.listening-pill').textContent = submode === 'podcast' ? 'ESTUDAR · IMERSÃO' : 'ESTUDAR · LISTENING';
       document.getElementById('submode-video-container').style.display = submode === 'video' ? 'block' : 'none';
       const videoNotices = document.querySelectorAll('.video-dictation-notice');
       videoNotices.forEach(el => { el.style.display = submode === 'video' ? '' : 'none'; });
@@ -2633,14 +2670,19 @@
     }
     async function fetchYoutubeTranscript(videoId) {
       if (!videoId) return false;
+      const targetData = selectedYoutubeData;
+      const requestToken = Symbol('transcript');
+      if (!targetData) return false;
+      targetData.transcriptRequest = requestToken;
+      const isCurrent = () => selectedYoutubeData === targetData && targetData.transcriptRequest === requestToken && !VideoController.isLocal;
       const statusEl = document.getElementById('listening-player-status');
       if (statusEl) statusEl.textContent = 'Carregando frases completas do YouTube...';
       try {
         const resp = await fetch('/api/youtube-transcript?v=' + encodeURIComponent(videoId));
         const data = await resp.json();
+        if (!isCurrent()) return false;
         if (data && data.success && data.segments && data.segments.length > 0) {
-          activeVideoData.segments = data.segments;
-          if (selectedYoutubeData) selectedYoutubeData.segments = data.segments;
+          targetData.segments = data.segments;
           if (statusEl) statusEl.textContent = '';
           activateDictationData();
           showToast(`Sucesso! ${data.total} frases carregadas do vídeo.`);
@@ -2649,7 +2691,7 @@
           statusEl.textContent = data.error || '';
         }
       } catch (err) {
-        if (statusEl) statusEl.textContent = '';
+        if (isCurrent() && statusEl) statusEl.textContent = 'Não foi possível carregar a transcrição. Tente novamente ou importe uma legenda.';
       }
       return false;
     }
@@ -3858,7 +3900,9 @@
 
       document.getElementById("tab-focus").classList.toggle("active", mode === "focus");
       document.getElementById("tab-batch").classList.toggle("active", mode === "batch");
-      document.getElementById("tab-gaps").classList.toggle("active", mode === "gaps");
+      document.getElementById("tab-gaps")?.classList.toggle("active", mode === "gaps");
+      document.getElementById("tab-focus").setAttribute("aria-pressed", String(mode === "focus"));
+      document.getElementById("tab-batch").setAttribute("aria-pressed", String(mode === "batch"));
 
       if (mode === "gaps") {
         loadGapsView();
@@ -3870,8 +3914,8 @@
     // ==========================================
     function setupKeyboardShortcuts() {
       window.addEventListener("keydown", (e) => {
-        if (e.repeat) return;
-        if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+        if (e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+        if (e.target.closest('input, select, textarea, button, a, summary, [contenteditable="true"]')) return;
         const deckPop = document.getElementById("deck-picker-popover");
         if (deckPop && deckPop.style.display !== "none") return;
 
@@ -3926,27 +3970,42 @@
       btn.textContent = expanded ? "Ocultar definição" : "Ver definição";
     }
 
-    // Dual Theme Switcher (Obsidian Dark + Studio Light)
-    function applyLexisTheme(theme) {
-      const normalized = (theme === "light" || theme === "paper") ? "light" : "obsidian";
-      document.documentElement.setAttribute("data-theme", normalized);
-      try { localStorage.setItem("lexis_theme", normalized); } catch (_) {}
-      const lbl = document.getElementById("theme-toggle-label");
-      if (lbl) lbl.textContent = normalized === "light" ? "Escuro" : "Claro";
+    const LEXIS_THEMES = {
+      original: { name: 'Original', background: '#080b10' },
+      graphite: { name: 'Grafite', background: '#111318' },
+      amber: { name: 'Âmbar', background: '#141414' },
+      light: { name: 'Claro', background: '#f6f7f9' }
+    };
+
+    function applyLexisTheme(theme, persist = true) {
+      const candidate = theme === 'paper' ? 'light' : theme;
+      const normalized = Object.hasOwn(LEXIS_THEMES, candidate) ? candidate : 'original';
+      document.documentElement.setAttribute('data-theme', normalized);
+      let saved = true;
+      if (persist) {
+        try { localStorage.setItem('lexis_theme', normalized); } catch (_) { saved = false; }
+      }
+      document.querySelectorAll('[data-theme-option]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.themeOption === normalized));
+      });
       const meta = document.querySelector('meta[name="theme-color"]');
-      if (meta) meta.setAttribute("content", normalized === "light" ? "#f8fafc" : "#080b10");
+      if (meta) meta.setAttribute('content', LEXIS_THEMES[normalized].background);
+      const status = document.getElementById('theme-save-status');
+      if (status) status.textContent = persist
+        ? (saved ? `Tema ${LEXIS_THEMES[normalized].name} salvo.` : 'Tema aplicado. Não foi possível salvar neste navegador.')
+        : '';
     }
 
-    function toggleLexisTheme() {
-      const cur = document.documentElement.getAttribute("data-theme") || "obsidian";
-      applyLexisTheme(cur === "light" ? "obsidian" : "light");
+    function openAppearanceSettings() {
+      document.getElementById('appearance-settings').showModal();
     }
+
+    function toggleLexisTheme() { openAppearanceSettings(); }
 
     (function initLexisTheme() {
-      try {
-        const saved = localStorage.getItem("lexis_theme");
-        if (saved) applyLexisTheme(saved);
-      } catch (_) {}
+      let saved = 'original';
+      try { saved = localStorage.getItem('lexis_theme') || saved; } catch (_) {}
+      applyLexisTheme(saved, false);
     })();
 
     (function initLocalLiveReload() {

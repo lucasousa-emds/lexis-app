@@ -16,24 +16,25 @@
   <link rel="stylesheet" href="/static/css/lexis.css">
 </head>
 <body>
+  <a class="skip-link" href="#view-module-vocab">Pular para o conteúdo</a>
 
   <!-- TOPBAR UNIFICADA -->
   <header class="topbar">
-    <div class="brand" onclick="switchModule('vocab')">
-      <div class="brand-mark" aria-hidden="true">
+    <button type="button" class="brand" onclick="switchModule('study')" aria-label="Lexis — ir para estudar">
+      <span class="brand-mark" aria-hidden="true">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-      </div>
-      <div class="brand-wordmark">
+      </span>
+      <span class="brand-wordmark">
         lexis<small>SUITE</small>
-      </div>
-    </div>
+      </span>
+    </button>
 
     <nav class="nav" aria-label="Módulos desktop">
-      <button type="button" class="tab active" data-module="vocab" onclick="switchModule('vocab')">
+      <button type="button" class="tab active" data-module="study" onclick="switchModule('study')">
         <span class="dot"></span>Estudar
       </button>
-      <button type="button" class="tab" data-module="listening" onclick="switchModule('listening')">
-        <span class="dot"></span>Mídia
+      <button type="button" class="tab" data-module="library" onclick="switchModule('library')">
+        <span class="dot"></span>Biblioteca
       </button>
       <button type="button" class="tab" data-module="anki" onclick="switchModule('anki')">
         <span class="dot"></span>Anki <span class="badge-count" id="header-gap-count" style="display:none;">0</span>
@@ -44,9 +45,9 @@
     </nav>
 
     <div class="topbar-right">
-      <button type="button" id="btn-theme-toggle" class="header-pill-btn theme-toggle-btn" onclick="toggleLexisTheme()" title="Alternar entre tema escuro e claro">
+      <button type="button" id="btn-theme-toggle" class="header-pill-btn theme-toggle-btn" onclick="openAppearanceSettings()" title="Configurações de aparência" aria-haspopup="dialog">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
-        <span id="theme-toggle-label">Claro</span>
+        <span id="theme-toggle-label">Temas</span>
       </button>
       <button type="button" id="btn-header-sync" class="header-pill-btn" onclick="syncWithCloud()" title="Sincronizar bidirecionalmente com Google Cloud Run">
         <span class="sync-dot"></span>
@@ -64,8 +65,12 @@
   <!-- ========================================================================
        MODULO 1: VOCABULARIO & CHUNKS
        ======================================================================== -->
-  <section id="view-module-vocab" class="module-view active" aria-label="Vocabulario e Chunks">
-
+  <nav id="study-navigation" class="study-navigation" aria-label="Modos de estudo">
+    <button type="button" class="tab-btn active" data-study="vocab" aria-pressed="true" onclick="switchStudyMode('vocab')">Vocabulário</button>
+    <button type="button" class="tab-btn" data-study="listening" aria-pressed="false" onclick="switchStudyMode('listening')">Listening</button>
+    <button type="button" class="tab-btn" data-study="immersion" aria-pressed="false" onclick="switchStudyMode('immersion')">Imersão</button>
+  </nav>
+  <section id="view-module-vocab" class="module-view active" aria-label="Vocabulário e expressões" tabindex="-1">
     <div class="vocab-context-shell">
       <div class="toolbar">
         <div class="toolbar-left">
@@ -108,7 +113,7 @@
                   <button type="button" class="dp-cat-btn" data-dp-cat="chunks" onclick="switchDeckPickerCat('chunks')">Expressões</button>
                   <button type="button" class="dp-cat-btn" data-dp-cat="media" onclick="switchDeckPickerCat('media')">Minhas Obras <span id="dp-media-badge" class="badge-count" style="display:none;">0</span></button>
                 </div>
-                <input type="text" id="deck-picker-search" class="deck-picker-search" placeholder="Filtrar..." oninput="renderDeckPickerBody()" autocomplete="off">
+                <input type="text" id="deck-picker-search" class="deck-picker-search" aria-label="Filtrar decks" placeholder="Buscar um deck..." oninput="renderDeckPickerBody()" autocomplete="off">
               </div>
               <div class="deck-picker-body" id="deck-picker-body"></div>
             </div>
@@ -135,8 +140,8 @@
 
         <div class="toolbar-right">
           <div class="view-mode-tabs">
-            <button type="button" class="tab-btn active" id="tab-focus" onclick="switchView('focus')">Modo Foco</button>
-            <button type="button" class="tab-btn" id="tab-batch" onclick="switchView('batch')">Grade</button>
+            <button type="button" class="tab-btn active" id="tab-focus" aria-pressed="true" onclick="switchView('focus')">Modo Foco</button>
+            <button type="button" class="tab-btn" id="tab-batch" aria-pressed="false" onclick="switchView('batch')">Grade</button>
           </div>
         </div>
       </div>
@@ -301,7 +306,7 @@
             <option value="adverb">Adverbios</option>
           </select>
 
-          <input type="text" class="input-search" id="input-search" placeholder="Buscar em todo o acervo (66k frases)..." oninput="debounceSearch()" style="flex: 2; min-width: 200px;">
+          <input type="text" class="input-search" id="input-search" aria-label="Buscar no acervo" placeholder="Buscar em todo o acervo (66k frases)..." oninput="debounceSearch()" style="flex: 2; min-width: 200px;">
         </div>
 
         <div class="batch-header-bar">
@@ -393,27 +398,62 @@
   <!-- ========================================================================
        MODULO 2: HUB DE MIDIA (LIVROS/TEXTOS, VIDEO DITADO, ESCUTA E PODCAST)
        ======================================================================== -->
-  <section id="view-module-listening" class="module-view" style="display:none;" aria-label="Hub de Mídia">
-    <div class="listening-stage">
-      <div class="listening-title-row">
-        <div>
-          <span class="listening-pill">HUB DE MÍDIA</span>
-          <h2>Vídeo Ditado Interativo</h2>
-        </div>
-        <div class="mode-pill-toggle">
-          <button type="button" class="mode-pill-btn" id="btn-mode-books" onclick="switchListeningSubmode('books')">Livros e Textos</button>
-          <button type="button" class="mode-pill-btn active" id="btn-mode-video" onclick="switchListeningSubmode('video')">Vídeo Ditado</button>
-          <button type="button" class="mode-pill-btn" id="btn-mode-audio" onclick="switchListeningSubmode('audio')">Escuta às Cegas</button>
-          <button type="button" class="mode-pill-btn" id="btn-mode-podcast" onclick="switchListeningSubmode('podcast')">Imersão / Podcast</button>
-        </div>
-      </div>
-      <p class="listening-subtext" id="listening-submode-desc">O vídeo pausa sozinho a cada frase com legenda oculta. Digite o que ouviu para destravar o avanço.</p>
+  <section id="view-module-library" class="module-view" style="display:none" aria-label="Biblioteca" tabindex="-1">
+    <h2>Biblioteca</h2>
+    <p class="transcript-hint">Adicione e organize seus materiais aqui. Para praticar, entre em Estudar.</p>
+    <details class="surface-panel" open><summary>Vídeos e treinos de Listening</summary>
+      <p class="transcript-hint">Vídeos locais, links personalizados e legendas importadas precisam ser selecionados novamente após recarregar.</p>
+        <div class="video-toolbar-row">
+          <div class="mode-pill-toggle">
+            <button type="button" id="btn-src-yt" class="dictation-btn active" onclick="switchVideoSource('youtube')" style="padding: 5px 10px; font-size: 11px;">YouTube / Treinos</button>
+            <button type="button" id="btn-src-local" class="dictation-btn" onclick="switchVideoSource('local')" style="padding: 5px 10px; font-size: 11px;">Vídeo Local (.mp4 + .srt)</button>
+          </div>
 
+          <div id="yt-controls-wrap" style="display: flex; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
+            <input type="text" id="yt-url-input" class="select-custom" placeholder="Cole o link do YouTube (https://www.youtube.com/watch?v=...)" style="flex: 1; min-width: 190px;">
+            <select id="video-preset-select" class="select-custom" onchange="onSelectVideoPreset(this.value)" style="width: auto; min-width: 210px;">
+              <option value="jobs">Steve Jobs · Discurso Stanford (178 Frases)</option>
+              <option value="altman" disabled>Sam Altman · Pendente de validação</option>
+              <option value="friends" disabled>Friends · Pendente de validação</option>
+            </select>
+            <button type="button" class="dictation-btn primary" onclick="loadVideoFromInput()">Carregar</button>
+            <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
+              <input type="file" accept=".srt,.vtt" onchange="onYoutubeSrtSelected(event)">
+            </label>
+          </div>
+
+          <div id="local-controls-wrap" style="display: none; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
+            <label class="dictation-btn file-picker">1. Escolher Vídeo (.mp4, .webm)
+              <input type="file" id="local-video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/*" onchange="onLocalVideoSelected(event)">
+            </label>
+            <label class="dictation-btn file-picker">2. Escolher Legenda (.srt, .vtt)
+              <input type="file" id="local-srt-input" accept=".srt,.vtt,text/plain" onchange="onLocalSrtSelected(event)">
+            </label>
+            <span id="local-file-status" style="font-size: 11px; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Nenhum arquivo local selecionado</span>
+          </div>
+        </div>
+
+        <p id="listening-player-status" class="transcript-hint" role="status"></p>
+      <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'video')">Praticar com o vídeo selecionado</button>
+    </details>
+    <details class="surface-panel"><summary>Áudio para escuta às cegas</summary>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+            <label class="dictation-btn file-picker">Escolher audio ou video
+              <input id="listening-audio-file" type="file" accept="audio/*,video/*" onchange="onListeningAudioSelected(event)">
+            </label>
+            <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
+              <input type="file" accept=".srt,.vtt" onchange="onListeningCaptionsSelected(event)">
+            </label>
+          </div>
+      <p class="transcript-hint">Arquivos locais precisam ser selecionados novamente após recarregar a página.</p>
+          <p class="transcript-hint" id="listening-file-status" role="status">Selecione um arquivo. Seus arquivos ficam neste navegador.</p>
+      <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'audio')">Praticar com o áudio selecionado</button>
+    </details>
       <!-- SUBMODO 0: LIVROS E TEXTOS (MEDIA MINER 95%) -->
-      <div id="submode-books-container" style="display: none;">
+      <div id="submode-books-container">
         <div class="media-miner-grid">
           <div class="surface-panel">
-            <h3 style="font-size: 14px; margin-bottom: 12px;">Nova Mídia para Dominar</h3>
+            <h3 style="font-size: 14px; margin-bottom: 12px;">Adicionar livro ou texto</h3>
 
             <div class="media-form-row">
               <div style="flex: 2; min-width: 180px;">
@@ -532,39 +572,25 @@
         </div>
       </div>
 
+  </section>
+
+  <section id="view-module-listening" class="module-view" style="display:none;" aria-label="Prática de Listening">
+    <div class="listening-stage">
+      <div class="listening-title-row">
+        <div>
+          <span class="listening-pill">ESTUDAR · LISTENING</span>
+          <h2>Vídeo Ditado Interativo</h2>
+        </div>
+        <div class="mode-pill-toggle">
+          <button type="button" class="mode-pill-btn active" id="btn-mode-video" onclick="switchListeningSubmode('video')">Vídeo Ditado</button>
+          <button type="button" class="mode-pill-btn" id="btn-mode-audio" onclick="switchListeningSubmode('audio')">Escuta às Cegas</button>
+        </div>
+      </div>
+      <p class="listening-subtext" id="listening-submode-desc">O vídeo pausa sozinho a cada frase com legenda oculta. Digite o que ouviu para destravar o avanço.</p>
+
       <!-- SUBMODO 1: VIDEO DITADO -->
       <div id="submode-video-container" class="video-dictation-card">
-        <div class="video-toolbar-row">
-          <div class="mode-pill-toggle">
-            <button type="button" id="btn-src-yt" class="dictation-btn active" onclick="switchVideoSource('youtube')" style="padding: 5px 10px; font-size: 11px;">YouTube / Treinos</button>
-            <button type="button" id="btn-src-local" class="dictation-btn" onclick="switchVideoSource('local')" style="padding: 5px 10px; font-size: 11px;">Vídeo Local (.mp4 + .srt)</button>
-          </div>
-
-          <div id="yt-controls-wrap" style="display: flex; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
-            <input type="text" id="yt-url-input" class="select-custom" placeholder="Cole o link do YouTube (https://www.youtube.com/watch?v=...)" style="flex: 1; min-width: 190px;">
-            <select id="video-preset-select" class="select-custom" onchange="onSelectVideoPreset(this.value)" style="width: auto; min-width: 210px;">
-              <option value="jobs">Steve Jobs · Discurso Stanford (178 Frases)</option>
-              <option value="altman" disabled>Sam Altman · Pendente de validação</option>
-              <option value="friends" disabled>Friends · Pendente de validação</option>
-            </select>
-            <button type="button" class="dictation-btn primary" onclick="loadVideoFromInput()">Carregar</button>
-            <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
-              <input type="file" accept=".srt,.vtt" onchange="onYoutubeSrtSelected(event)">
-            </label>
-          </div>
-
-          <div id="local-controls-wrap" style="display: none; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
-            <label class="dictation-btn file-picker">1. Escolher Vídeo (.mp4, .webm)
-              <input type="file" id="local-video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/*" onchange="onLocalVideoSelected(event)">
-            </label>
-            <label class="dictation-btn file-picker">2. Escolher Legenda (.srt, .vtt)
-              <input type="file" id="local-srt-input" accept=".srt,.vtt,text/plain" onchange="onLocalSrtSelected(event)">
-            </label>
-            <span id="local-file-status" style="font-size: 11px; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Nenhum arquivo local selecionado</span>
-          </div>
-        </div>
-
-        <p id="listening-player-status" class="transcript-hint" role="status"></p>
+        <button type="button" class="dictation-btn" onclick="switchModule('library')">Escolher material na Biblioteca</button>
         <div class="video-player-container" id="video-wrapper">
           <div id="yt-player-frame"></div>
           <video id="local-video-player" playsinline style="width: 100%; height: 100%; object-fit: contain; display: none; background: #000;"></video>
@@ -629,16 +655,8 @@
       <!-- SUBMODO 2: ESCUTA AS CEGAS -->
       <div id="submode-audio-container" class="listening-workspace" style="display: none;">
         <section class="player-card" aria-label="Player de Escuta">
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
-            <label class="dictation-btn file-picker">Escolher audio ou video
-              <input id="listening-audio-file" type="file" accept="audio/*,video/*" onchange="onListeningAudioSelected(event)">
-            </label>
-            <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
-              <input type="file" accept=".srt,.vtt" onchange="onListeningCaptionsSelected(event)">
-            </label>
-          </div>
+          <button type="button" class="dictation-btn" onclick="switchModule('library')">Escolher áudio na Biblioteca</button>
           <audio id="listening-audio" preload="metadata"></audio>
-          <p class="transcript-hint" id="listening-file-status" role="status">Selecione um arquivo. Seus arquivos ficam neste navegador.</p>
           <div class="player-top-line">
             <span id="listening-track-label">ARQUIVO LOCAL</span>
             <span style="color: var(--cyan);">Audio local</span>
@@ -702,8 +720,8 @@
       <!-- SUBMODO 3: IMERSAO CONTINUA (PODCAST PESSOAL) -->
       <div id="submode-podcast-container" class="listening-workspace" style="display: none;">
         <section class="player-card" aria-label="Podcast Pessoal de Imersao">
-          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center;">
-            <select id="podcast-source-select" class="select-custom" onchange="loadImmersionPlaylist()" style="flex: 1; min-width: 180px;">
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; align-items: center;">
+            <select id="podcast-source-select" class="select-custom" onchange="loadImmersionPlaylist()" style="flex: 1 1 240px; min-width: 240px; max-width: 100%;">
               <option value="gaps">Meus Gaps e Duvidas (Prioridade i+1)</option>
               <option value="known">Termos Conhecidos (Consolidacao)</option>
               <option value="subdeck">Deck Atual Selecionado</option>
@@ -943,13 +961,13 @@
 
   <!-- MOBILE BOTTOM NAVIGATION (4 PILARES UNIFICADOS) -->
   <nav class="bottom-nav" aria-label="Módulos mobile">
-    <button type="button" class="tab active" data-module="vocab" onclick="switchModule('vocab')">
+    <button type="button" class="tab active" data-module="study" onclick="switchModule('study')">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="13" y2="13"/></svg>
       <span>Estudar</span>
     </button>
-    <button type="button" class="tab" data-module="listening" onclick="switchModule('listening')">
+    <button type="button" class="tab" data-module="library" onclick="switchModule('library')">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-      <span>Mídia</span>
+      <span>Biblioteca</span>
     </button>
     <button type="button" class="tab" data-module="anki" onclick="switchModule('anki')">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
@@ -961,7 +979,19 @@
     </button>
   </nav>
 
-  <div id="toast-container"></div>
+  <div id="toast-container" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog id="appearance-settings" aria-labelledby="appearance-title">
+    <div class="settings-heading"><div><small>CONFIGURAÇÕES</small><h2 id="appearance-title">Aparência</h2></div><button type="button" class="dictation-btn" onclick="document.getElementById('appearance-settings').close()" aria-label="Fechar configurações">Fechar</button></div>
+    <p>Escolha um tema. A preferência fica salva neste navegador.</p>
+    <div class="theme-options" role="group" aria-label="Temas disponíveis">
+      <button type="button" class="theme-option" data-theme-option="original" aria-pressed="false" onclick="applyLexisTheme('original')"><span class="theme-swatches" style="--preview-bg:#080b10;--preview-card:#151b26;--preview-accent:#65e1d8" aria-hidden="true"><i></i><i></i><i></i></span><strong>Original</strong><span>Preto e turquesa</span></button>
+      <button type="button" class="theme-option" data-theme-option="graphite" aria-pressed="false" onclick="applyLexisTheme('graphite')"><span class="theme-swatches" style="--preview-bg:#111318;--preview-card:#1c2028;--preview-accent:#79a8ff" aria-hidden="true"><i></i><i></i><i></i></span><strong>Grafite</strong><span>Grafite e azul</span></button>
+      <button type="button" class="theme-option" data-theme-option="amber" aria-pressed="false" onclick="applyLexisTheme('amber')"><span class="theme-swatches" style="--preview-bg:#141414;--preview-card:#222222;--preview-accent:#e8b86d" aria-hidden="true"><i></i><i></i><i></i></span><strong>Âmbar</strong><span>Neutro e âmbar</span></button>
+      <button type="button" class="theme-option" data-theme-option="light" aria-pressed="false" onclick="applyLexisTheme('light')"><span class="theme-swatches" style="--preview-bg:#f6f7f9;--preview-card:#ffffff;--preview-accent:#245fcc" aria-hidden="true"><i></i><i></i><i></i></span><strong>Claro</strong><span>Branco e azul</span></button>
+    </div>
+    <p id="theme-save-status" role="status" aria-live="polite"></p>
+  </dialog>
 
   <!-- JAVASCRIPT LOGIC -->
   <script src="/static/js/lexis.js"></script>
