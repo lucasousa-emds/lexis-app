@@ -2498,9 +2498,37 @@
       if (!speeds.length) speeds = [1];
       VideoController.setSpeed(speeds[(speeds.indexOf(currentDictationSpeed) + 1) % speeds.length]);
     }
+    let videoExerciseMode = 'recognition';
+    let listeningQueueItems = [];
+    let listeningQueueFilter = 'active';
+    let activeQueueItemId = null;
+
+    function switchVideoExerciseMode(mode, persist = true) {
+      if (!['recognition', 'dictation'].includes(mode)) return;
+      videoExerciseMode = mode;
+      if (persist) {
+        try { localStorage.setItem('lexis_video_exercise_mode', mode); } catch (_) {}
+      }
+      const recEl = document.getElementById('listening-recognition-mode');
+      const dicEl = document.getElementById('listening-dictation-mode');
+      if (recEl) recEl.hidden = mode !== 'recognition';
+      if (dicEl) dicEl.hidden = mode !== 'dictation';
+      const btnRec = document.getElementById('btn-ex-recognition');
+      const btnDic = document.getElementById('btn-ex-dictation');
+      if (btnRec) {
+        btnRec.classList.toggle('primary', mode === 'recognition');
+        btnRec.setAttribute('aria-pressed', String(mode === 'recognition'));
+      }
+      if (btnDic) {
+        btnDic.classList.toggle('primary', mode === 'dictation');
+        btnDic.setAttribute('aria-pressed', String(mode === 'dictation'));
+      }
+      if (mode === 'dictation') focusDictationInput();
+    }
+
     function switchListeningSubmode(submode) {
       if (submode === 'books') { switchModule('library'); return; }
-      if (!['video', 'audio', 'podcast'].includes(submode)) return;
+      if (!['video', 'audio', 'queue', 'podcast'].includes(submode)) return;
       pauseListeningMedia();
       selectedListeningSubmode = submode;
       if (submode !== 'podcast') {
@@ -2514,9 +2542,11 @@
       const videoNotices = document.querySelectorAll('.video-dictation-notice');
       videoNotices.forEach(el => { el.style.display = submode === 'video' ? '' : 'none'; });
       document.getElementById('submode-audio-container').style.display = submode === 'audio' ? 'grid' : 'none';
+      const queueContainer = document.getElementById('submode-queue-container');
+      if (queueContainer) queueContainer.style.display = submode === 'queue' ? 'flex' : 'none';
       const podContainer = document.getElementById('submode-podcast-container');
       if (podContainer) podContainer.style.display = submode === 'podcast' ? 'grid' : 'none';
-      for (const mode of ['books', 'video', 'audio', 'podcast']) {
+      for (const mode of ['books', 'video', 'audio', 'queue', 'podcast']) {
         const btn = document.getElementById('btn-mode-' + mode);
         if (!btn) continue;
         btn.classList.toggle('active', mode === submode);
@@ -2524,20 +2554,23 @@
       }
       const titles = {
         books: 'Livros, Séries e Textos (Meta 95%)',
-        video: 'Vídeo Ditado Interativo',
+        video: 'Reconhecimento Auditivo',
         audio: 'Escuta às Cegas',
+        queue: 'Fila de Treino Auditivo',
         podcast: 'Playlist Contínua de Imersão'
       };
       const crumbs = {
         books: '/ Livros e Textos',
-        video: '/ Vídeo Ditado',
+        video: '/ Vídeo',
         audio: '/ Escuta às Cegas',
+        queue: '/ Fila de Treino',
         podcast: '/ Imersão Contínua'
       };
       const descs = {
         books: 'Envie um livro (.epub), legenda (.srt/.vtt) ou cole um capítulo. O Lexis cruza com seu mapa e gera o deck para leitura fluida.',
-        video: 'Ouça o trecho, escreva sua hipótese e compare. Use pistas quando precisar.',
-        audio: 'Escolha um áudio real e, se quiser, importe a transcrição para treinar por trechos.',
+        video: 'Ouça o trecho sem legenda e marque se entendeu na fala natural. O que não reconhecer vai para sua fila própria de repetição auditiva.',
+        audio: 'Escolha um áudio real, ouça sem legenda e salve na Fila de Treino apenas os trechos difíceis.',
+        queue: 'Trechos salvos para repetição auditiva, separados do Vocabulário. Só saem da fila quando você marcar como Dominado.',
         podcast: 'Podcast pessoal contínuo com repetição reflexiva (1x -> Pausa -> 2x) e controle na tela de bloqueio.'
       };
       document.querySelector('.listening-title-row h2').textContent = titles[submode];
@@ -2545,6 +2578,8 @@
       document.getElementById('listening-submode-desc').textContent = descs[submode];
       if (submode === 'books') {
         loadMediaDecksList();
+      } else if (submode === 'queue') {
+        loadListeningQueue();
       } else if (submode === 'podcast' && !podcastTracks.length) {
         loadImmersionPlaylist();
       }
@@ -2775,9 +2810,13 @@
       document.getElementById('spelling-hint-box').style.display = 'none';
       document.getElementById('dictation-success-box').style.display = 'none';
       document.getElementById('dictation-summary').hidden = true;
+      const recTranscript = document.getElementById('listening-rec-transcript');
+      if (recTranscript) recTranscript.hidden = true;
+      const recRevealBtn = document.getElementById('btn-rec-reveal');
+      if (recRevealBtn) recRevealBtn.textContent = 'Mostrar transcrição';
       document.getElementById('dictation-segment-label').textContent = seg ? 'FRASE ' + (index + 1) + ' / ' + activeVideoData.segments.length : 'SEM LEGENDA';
       document.getElementById('dictation-time-label').textContent = seg ? 'Trecho: ' + formatTime(seg.start) + ' – ' + formatTime(seg.end) : 'Importe uma legenda sincronizada para começar.';
-      for (const btn of document.querySelectorAll('#submode-video-container .dictation-actions-row button')) btn.disabled = !seg;
+      for (const btn of document.querySelectorAll('#submode-video-container .dictation-actions-row button, #listening-recognition-mode .listening-rec-primary-row button')) btn.disabled = !seg;
       document.getElementById('dictation-next-btn').textContent = index === activeVideoData.segments.length - 1 ? 'Concluir treino (Enter)' : 'Próxima frase (Enter)';
       updateDictationTimingLabels();
       if (!seg) { document.getElementById('dictation-word-slots').replaceChildren(); updateDictationStatus(); return; }
@@ -2795,7 +2834,9 @@
       VideoController.seekTo(currentSegmentTiming().start, true); startVideoWatcher(); focusDictationInput();
     }
     function focusDictationInput() {
-      if (isListeningVisible() && selectedListeningSubmode === 'video') document.getElementById('dictation-input').focus({ preventScroll: true });
+      if (isListeningVisible() && selectedListeningSubmode === 'video' && videoExerciseMode === 'dictation') {
+        document.getElementById('dictation-input').focus({ preventScroll: true });
+      }
     }
     function formatTime(seconds) {
       seconds = Math.max(0, Number(seconds) || 0);
@@ -4002,10 +4043,334 @@
 
     function toggleLexisTheme() { openAppearanceSettings(); }
 
+    function updateListeningQueueBadge(activeCount) {
+      const badge = document.getElementById('listening-queue-badge');
+      if (!badge) return;
+      const count = Number(activeCount) || 0;
+      badge.textContent = String(count);
+      badge.hidden = count === 0;
+    }
+
+    async function loadListeningQueue() {
+      try {
+        const res = await fetch('/api/listening-queue', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        listeningQueueItems = Array.isArray(data.items) ? data.items : [];
+        updateListeningQueueBadge(data.activeCount);
+        renderListeningQueue();
+      } catch (_) {
+        const summary = document.getElementById('listening-queue-summary');
+        if (summary) summary.textContent = 'Não foi possível carregar a Fila de Treino Auditivo.';
+      }
+    }
+
+    function setListeningQueueFilter(filter) {
+      if (!['active', 'mastered'].includes(filter)) return;
+      listeningQueueFilter = filter;
+      const btnA = document.getElementById('btn-queue-filter-active');
+      const btnM = document.getElementById('btn-queue-filter-mastered');
+      if (btnA) { btnA.classList.toggle('primary', filter === 'active'); btnA.setAttribute('aria-pressed', String(filter === 'active')); }
+      if (btnM) { btnM.classList.toggle('primary', filter === 'mastered'); btnM.setAttribute('aria-pressed', String(filter === 'mastered')); }
+      renderListeningQueue();
+    }
+
+    function escapeListeningHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    function renderListeningQueue() {
+      const listEl = document.getElementById('listening-queue-list');
+      const summaryEl = document.getElementById('listening-queue-summary');
+      if (!listEl || !summaryEl) return;
+      const activeItems = listeningQueueItems.filter(it => (it.status || 'active') === 'active');
+      const masteredItems = listeningQueueItems.filter(it => it.status === 'mastered');
+      const visible = listeningQueueFilter === 'mastered' ? masteredItems : activeItems;
+      summaryEl.textContent = `${activeItems.length} na fila · ${masteredItems.length} dominado(s) · domínio manual`;
+      if (!visible.length) {
+        listEl.innerHTML = `<div class="listening-queue-item" style="color: var(--muted); font-size: 13.5px;">${
+          listeningQueueFilter === 'mastered'
+            ? 'Nenhum trecho marcado como Dominado ainda.'
+            : 'Sua fila de treino auditivo está vazia. Ao ouvir um trecho difícil em Vídeo ou Escuta às Cegas, clique em “Não entendi · Salvar na Fila”.'
+        }</div>`;
+        return;
+      }
+      const sourceLabels = { youtube: 'YouTube', 'local-video': 'Vídeo local', 'local-audio': 'Áudio local' };
+      listEl.innerHTML = visible.map(it => {
+        const srcLabel = sourceLabels[it.sourceType] || 'Mídia';
+        const timeRange = `${formatTime(it.start)} – ${formatTime(it.end)}`;
+        const hits = Number(it.independentHits) || 0;
+        const attempts = Number(it.attempts) || 1;
+        const hitsBadge = hits > 0 ? `<span class="listening-queue-hits">${hits}x sem legenda (1.0x)</span>` : '';
+        const isMastered = it.status === 'mastered';
+        const toggleBtn = isMastered
+          ? `<button type="button" class="dictation-btn" onclick="setListeningQueueItemStatus('${escapeListeningHtml(it.id)}', 'active')">Voltar para fila</button>`
+          : `<button type="button" class="dictation-btn btn-rec-understood" style="min-height: 34px; padding: 4px 12px;" onclick="setListeningQueueItemStatus('${escapeListeningHtml(it.id)}', 'mastered')">Dominado</button>`;
+        const hitBtn = isMastered
+          ? ''
+          : `<button type="button" class="dictation-btn" onclick="logQueueItemHit('${escapeListeningHtml(it.id)}')">Entendi (1.0x)</button>`;
+        return `
+          <article class="listening-queue-item" data-queue-id="${escapeListeningHtml(it.id)}">
+            <div class="listening-queue-meta">
+              <span class="listening-queue-source">${srcLabel}</span>
+              <strong style="color: var(--text);">${escapeListeningHtml(it.sourceTitle || it.sourceId)}</strong>
+              <span style="font-family: var(--font-mono); color: var(--cyan);">${timeRange}</span>
+              <span>${attempts} rodada(s)</span>
+              ${hitsBadge}
+            </div>
+            <details class="listening-queue-transcript">
+              <summary>Ver transcrição (use só depois de ouvir)</summary>
+              <p><strong>${escapeListeningHtml(it.en || '(Sem transcrição vinculada)')}</strong></p>
+              ${it.pt ? `<p style="color: var(--muted); font-size: 12.5px;">${escapeListeningHtml(it.pt)}</p>` : ''}
+            </details>
+            <div class="listening-queue-actions">
+              <button type="button" class="dictation-btn primary" onclick="practiceListeningQueueItem('${escapeListeningHtml(it.id)}')">Praticar trecho</button>
+              ${hitBtn}
+              ${toggleBtn}
+              <button type="button" class="dictation-btn" onclick="deleteListeningQueueItem('${escapeListeningHtml(it.id)}')" style="margin-left: auto; color: var(--muted);">Remover</button>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function currentVideoClipPayload() {
+      const seg = currentSegment();
+      if (!seg) return null;
+      const timing = currentSegmentTiming() || seg;
+      const isLocal = Boolean(VideoController && VideoController.isLocal);
+      return {
+        sourceType: isLocal ? 'local-video' : 'youtube',
+        sourceId: isLocal ? (activeVideoData.identity || activeVideoData.title || 'local-video') : (activeVideoData.videoId || activeVideoData.title || 'youtube'),
+        sourceTitle: activeVideoData.title || activeVideoData.videoId || 'Vídeo',
+        start: timing.start,
+        end: timing.end,
+        en: seg.en || '',
+        pt: seg.pt || '',
+        assisted: Boolean(segmentAssisted),
+      };
+    }
+
+    async function markListeningUnderstood() {
+      const seg = currentSegment();
+      if (!seg) return;
+      if (activeQueueItemId) {
+        try {
+          await fetch('/api/listening-queue/attempt', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: activeQueueItemId,
+              understood: true,
+              assisted: Boolean(segmentAssisted),
+              speed: currentDictationSpeed || 1.0,
+            }),
+          });
+          loadListeningQueue();
+        } catch (_) {}
+      }
+      const msg = (!segmentAssisted && (currentDictationSpeed || 1.0) >= 1.0)
+        ? 'Reconhecido em velocidade normal sem legenda.'
+        : 'Trecho concluído com apoio. Repita depois sem legenda em 1.0x.';
+      showToast(msg);
+      activeQueueItemId = null;
+      if (currentSegmentIndex < activeVideoData.segments.length - 1) {
+        loadSegment(currentSegmentIndex + 1, true);
+      } else {
+        VideoController.pause();
+        stopVideoWatcher();
+        showToast('Fim dos trechos deste vídeo.');
+      }
+    }
+
+    async function markListeningNotUnderstood() {
+      const payload = currentVideoClipPayload();
+      if (!payload) return showToast('Selecione um trecho com legenda ou tempo definido.', false);
+      try {
+        const res = await fetch('/api/listening-queue/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Falha ao salvar na fila.');
+        activeQueueItemId = data.item && data.item.id ? data.item.id : null;
+        updateListeningQueueBadge(data.activeCount);
+        showToast('Salvo na Fila de Treino Auditivo (sem alterar seu Vocabulário). Repita, reduza a velocidade ou veja a transcrição.');
+      } catch (err) {
+        showToast('Não foi possível salvar na Fila de Treino Auditivo.', false);
+      }
+    }
+
+    function toggleRecognitionTranscript() {
+      const seg = currentSegment();
+      const box = document.getElementById('listening-rec-transcript');
+      const btn = document.getElementById('btn-rec-reveal');
+      if (!seg || !box || !btn) return;
+      const willShow = box.hidden;
+      box.hidden = !willShow;
+      btn.textContent = willShow ? 'Ocultar transcrição' : 'Mostrar transcrição';
+      if (willShow) {
+        segmentAssisted = true;
+        document.getElementById('rec-transcript-en').textContent = seg.en || '(Sem texto)';
+        document.getElementById('rec-transcript-pt').textContent = seg.pt || '';
+        const chipsEl = document.getElementById('rec-word-chips');
+        if (chipsEl) {
+          const words = Array.from(new Set(
+            String(seg.en || '').replace(/[^a-zA-Z'-]+/g, ' ').trim().split(/\s+/).filter(w => w.length >= 2)
+          ));
+          chipsEl.innerHTML = words.map(w =>
+            `<button type="button" class="rec-word-chip" onclick="sendSingleWordToVocab('${escapeListeningHtml(w)}')">+ ${escapeListeningHtml(w)}</button>`
+          ).join('');
+        }
+      }
+    }
+
+    async function sendSingleWordToVocab(word) {
+      const clean = String(word || '').trim();
+      if (!clean) return;
+      const seg = currentSegment();
+      try {
+        const res = await fetch('/api/evaluate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: 'listening_word_' + listeningHash(clean.toLowerCase()),
+            word: clean,
+            pos: 'WORD',
+            subdeck: 'listening-vocab',
+            definition_en: seg && seg.en ? 'Contexto de Listening: ' + seg.en : clean,
+            definition_pt: seg && seg.pt ? seg.pt : '',
+            example_1: seg && seg.en ? seg.en : clean,
+            card_id: null,
+            status: 'desconhecido',
+          }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Erro ao enviar palavra.');
+        showToast(`Palavra “${clean}” enviada explicitamente para Vocabulário.`);
+        fetchStatus();
+      } catch (_) {
+        showToast(`Não foi possível enviar “${clean}” para Vocabulário.`, false);
+      }
+    }
+
+    function markBlindAudioUnderstood() {
+      showToast('Trecho reconhecido em Escuta às Cegas.');
+      if (audioTracks && audioTracks.length > 1) stepListeningTrack(1);
+    }
+
+    async function markBlindAudioNotUnderstood() {
+      const audio = listeningAudio();
+      const track = (audioTracks && audioTracks[audioTrackIndex]) || null;
+      const curTime = audio && Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const payload = {
+        sourceType: 'local-audio',
+        sourceId: document.getElementById('listening-track-label')?.textContent || 'local-audio',
+        sourceTitle: document.getElementById('listening-player-title')?.textContent || 'Áudio local',
+        start: track ? track.start : Math.max(0, curTime - 4),
+        end: track ? track.end : curTime + 2,
+        en: track ? (track.en || '') : '',
+        pt: track ? (track.pt || '') : '',
+        assisted: false,
+      };
+      try {
+        const res = await fetch('/api/listening-queue/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Erro ao salvar.');
+        updateListeningQueueBadge(data.activeCount);
+        showToast('Trecho de áudio salvo na Fila de Treino Auditivo.');
+      } catch (_) {
+        showToast('Não foi possível salvar este trecho de áudio na Fila.', false);
+      }
+    }
+
+    function practiceListeningQueueItem(id) {
+      const item = listeningQueueItems.find(it => it.id === id);
+      if (!item) return;
+      if (item.sourceType === 'youtube' && item.sourceId) {
+        activeQueueItemId = item.id;
+        pauseListeningMedia();
+        selectedYoutubeData = {
+          videoId: item.sourceId,
+          title: item.sourceTitle || item.sourceId,
+          segments: [{ start: item.start, end: item.end, en: item.en || '', pt: item.pt || '' }],
+        };
+        switchListeningSubmode('video');
+        switchVideoExerciseMode('recognition');
+        if (VideoController.isLocal) switchVideoSource('youtube');
+        else { activeVideoData = selectedYoutubeData; activateDictationData(); }
+        if (ytReady && ytPlayer && typeof ytPlayer.cueVideoById === 'function') {
+          ytPlayer.cueVideoById(item.sourceId, item.start);
+          loadSegment(0, true, false);
+        } else {
+          initYouTubePlayer();
+        }
+        return;
+      }
+      showToast('Este trecho veio de um arquivo local. Selecione o arquivo novamente na Biblioteca para reproduzir.', false);
+    }
+
+    async function logQueueItemHit(id) {
+      try {
+        const res = await fetch('/api/listening-queue/attempt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, understood: true, assisted: false, speed: 1.0 }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        showToast('Acerto sem legenda em 1.0x registrado. Marque Dominado quando sentir confiança.');
+        loadListeningQueue();
+      } catch (_) {
+        showToast('Não foi possível registrar a rodada.', false);
+      }
+    }
+
+    async function setListeningQueueItemStatus(id, status) {
+      try {
+        const res = await fetch('/api/listening-queue/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, status }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        showToast(status === 'mastered' ? 'Trecho marcado como Dominado.' : 'Trecho devolvido para a Fila de Treino.');
+        loadListeningQueue();
+      } catch (_) {
+        showToast('Não foi possível atualizar o status do trecho.', false);
+      }
+    }
+
+    async function deleteListeningQueueItem(id) {
+      try {
+        const res = await fetch('/api/listening-queue/status', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, action: 'delete' }),
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        showToast('Trecho removido da Fila de Treino.');
+        loadListeningQueue();
+      } catch (_) {
+        showToast('Não foi possível remover o trecho.', false);
+      }
+    }
+
     (function initLexisTheme() {
       let saved = 'original';
       try { saved = localStorage.getItem('lexis_theme') || saved; } catch (_) {}
       applyLexisTheme(saved, false);
+      let exMode = 'recognition';
+      try { exMode = localStorage.getItem('lexis_video_exercise_mode') || exMode; } catch (_) {}
+      switchVideoExerciseMode(exMode, false);
+      loadListeningQueue();
     })();
 
     (function initLocalLiveReload() {

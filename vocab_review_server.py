@@ -17,7 +17,7 @@ import queue
 import urllib.request
 import urllib.parse
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import threading
 import sqlite3
@@ -40,6 +40,8 @@ STATIC_DIR = os.path.join(WORKSPACE_DIR, "static")
 PERSISTENT_DATA_DIR = os.environ.get("LEXIS_DATA_DIR", "").strip()
 SEED_MAP_FILE = os.path.join(WORKSPACE_DIR, "knowledge_map_english.json")
 MAP_FILE = os.path.join(PERSISTENT_DATA_DIR, "knowledge_map_english.json") if PERSISTENT_DATA_DIR else SEED_MAP_FILE
+LISTENING_QUEUE_FILE = os.path.join(PERSISTENT_DATA_DIR, "listening_queue.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "listening_queue.json")
+LISTENING_QUEUE_LOCK = threading.RLock()
 MEDIA_DECKS_DIR = os.path.join(PERSISTENT_DATA_DIR, "media_decks") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "media_decks")
 MWLD_FILE = os.path.join(WORKSPACE_DIR, "mwld_source", "notes.csv")
 TRANS_CACHE_FILE = os.path.join(WORKSPACE_DIR, "mwld_source", "translations_cache.json")
@@ -88,6 +90,152 @@ DEFAULT_CLOUD_URL = os.environ.get("LEXIS_CLOUD_URL", "https://lexis-app-7049322
 
 # Fila para traduções em background (sem travar a requisição do usuário)
 TRANSLATE_QUEUE = queue.Queue()
+
+
+def _now_iso():
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def load_listening_queue():
+    with LISTENING_QUEUE_LOCK:
+        if not os.path.exists(LISTENING_QUEUE_FILE):
+            return []
+        try:
+            with open(LISTENING_QUEUE_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+                return raw["items"]
+            if isinstance(raw, list):
+                return raw
+            return []
+        except Exception:
+            return []
+
+
+def save_listening_queue(items):
+    with LISTENING_QUEUE_LOCK:
+        parent = os.path.dirname(os.path.abspath(LISTENING_QUEUE_FILE))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp_path = LISTENING_QUEUE_FILE + ".tmp"
+        payload = {"version": 1, "updatedAt": _now_iso(), "items": items}
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, LISTENING_QUEUE_FILE)
+
+
+def _normalize_float(val, default=0.0):
+    try:
+        n = float(val)
+        return round(max(0.0, n), 3)
+    except Exception:
+        return default
+
+
+def upsert_listening_queue_item(data):
+    en = (data.get("en") or "").strip()
+    source_id = (data.get("sourceId") or "").strip()
+    source_type = (data.get("sourceType") or "youtube").strip()
+    if source_type not in ("youtube", "local-video", "local-audio"):
+        source_type = "youtube"
+    start = _normalize_float(data.get("start"), 0.0)
+    end = _normalize_float(data.get("end"), start)
+    if not en and end <= start:
+        return None, "Trecho invalido: informe texto ou intervalo de tempo."
+    if not source_id:
+        source_id = (data.get("sourceTitle") or "unknown").strip()
+    item_id = (data.get("id") or "").strip()
+    if not item_id:
+        import hashlib
+        raw_key = f"{source_type}|{source_id}|{start:.3f}|{end:.3f}|{en.lower()}"
+        item_id = "lq_" + hashlib.sha1(raw_key.encode("utf-8")).hexdigest()[:12]
+    now = _now_iso()
+    with LISTENING_QUEUE_LOCK:
+        items = load_listening_queue()
+        existing = next((it for it in items if it.get("id") == item_id), None)
+        if existing is not None:
+            existing["sourceType"] = source_type
+            existing["sourceId"] = source_id
+            existing["sourceTitle"] = (data.get("sourceTitle") or existing.get("sourceTitle") or source_id).strip()
+            existing["start"] = start
+            existing["end"] = end
+            if en:
+                existing["en"] = en
+            pt = (data.get("pt") or "").strip()
+            if pt:
+                existing["pt"] = pt
+            existing["status"] = "active"
+            existing["attempts"] = int(existing.get("attempts", 0)) + 1
+            existing["lastAssisted"] = bool(data.get("assisted", False))
+            existing["updatedAt"] = now
+            target = existing
+        else:
+            target = {
+                "id": item_id,
+                "sourceType": source_type,
+                "sourceId": source_id,
+                "sourceTitle": (data.get("sourceTitle") or source_id).strip(),
+                "start": start,
+                "end": end,
+                "en": en,
+                "pt": (data.get("pt") or "").strip(),
+                "status": "active",
+                "attempts": 1,
+                "independentHits": 0,
+                "lastAssisted": bool(data.get("assisted", False)),
+                "createdAt": now,
+                "updatedAt": now,
+            }
+            items.insert(0, target)
+        save_listening_queue(items)
+        return target, None
+
+
+def record_listening_queue_attempt(data):
+    item_id = (data.get("id") or "").strip()
+    if not item_id:
+        return None, "id obrigatorio"
+    understood = bool(data.get("understood", False))
+    assisted = bool(data.get("assisted", False))
+    speed = _normalize_float(data.get("speed"), 1.0)
+    now = _now_iso()
+    with LISTENING_QUEUE_LOCK:
+        items = load_listening_queue()
+        existing = next((it for it in items if it.get("id") == item_id), None)
+        if existing is None:
+            return None, "item_not_found"
+        existing["attempts"] = int(existing.get("attempts", 0)) + 1
+        existing["lastAssisted"] = assisted
+        if understood and (not assisted) and speed >= 1.0:
+            existing["independentHits"] = int(existing.get("independentHits", 0)) + 1
+        # Mastery is strictly manual (never auto-mastered here).
+        existing["updatedAt"] = now
+        save_listening_queue(items)
+        return existing, None
+
+
+def update_listening_queue_status(data):
+    item_id = (data.get("id") or "").strip()
+    if not item_id:
+        return None, "id obrigatorio"
+    action = (data.get("action") or "").strip()
+    status = (data.get("status") or "").strip()
+    now = _now_iso()
+    with LISTENING_QUEUE_LOCK:
+        items = load_listening_queue()
+        idx = next((i for i, it in enumerate(items) if it.get("id") == item_id), None)
+        if idx is None:
+            return None, "item_not_found"
+        if action == "delete":
+            removed = items.pop(idx)
+            save_listening_queue(items)
+            return {"deleted": True, "id": removed.get("id")}, None
+        if status not in ("active", "mastered"):
+            return None, "status invalido (use 'active' ou 'mastered')"
+        items[idx]["status"] = status
+        items[idx]["updatedAt"] = now
+        save_listening_queue(items)
+        return {"item": items[idx]}, None
 
 def get_typesafe_key():
     key = os.environ.get("TYPESAFE_API_KEY", "")
@@ -1875,6 +2023,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_json(KNOWLEDGE_MAP)
         elif path == "/api/youtube-transcript":
             self.handle_api_youtube_transcript(query)
+        elif path == "/api/listening-queue":
+            self.handle_api_listening_queue_get()
         elif path.startswith("/static/"):
             self.serve_static(path)
         elif path.startswith("/media/"):
@@ -1932,6 +2082,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.handle_api_media_mine(data)
         elif path == "/api/media-delete":
             self.handle_api_media_delete(data)
+        elif path == "/api/listening-queue/upsert":
+            self.handle_api_listening_queue_upsert(data)
+        elif path == "/api/listening-queue/attempt":
+            self.handle_api_listening_queue_attempt(data)
+        elif path == "/api/listening-queue/status":
+            self.handle_api_listening_queue_status(data)
         else:
             self.send_response(404)
             self.end_headers()
@@ -3617,6 +3773,56 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
         removed = delete_media_deck(slug)
         self.send_json({"success": True, "removed": removed, "slug": slug})
+
+    def handle_api_listening_queue_get(self):
+        items = load_listening_queue()
+        active_count = sum(1 for it in items if it.get("status", "active") == "active")
+        mastered_count = sum(1 for it in items if it.get("status") == "mastered")
+        self.send_json({
+            "success": True,
+            "items": items,
+            "activeCount": active_count,
+            "masteredCount": mastered_count,
+        })
+
+    def handle_api_listening_queue_upsert(self, data):
+        item, err = upsert_listening_queue_item(data if isinstance(data, dict) else {})
+        if err:
+            self.send_json({"success": False, "error": err}, 400)
+            return
+        items = load_listening_queue()
+        active_count = sum(1 for it in items if it.get("status", "active") == "active")
+        mastered_count = sum(1 for it in items if it.get("status") == "mastered")
+        self.send_json({
+            "success": True,
+            "item": item,
+            "activeCount": active_count,
+            "masteredCount": mastered_count,
+        })
+
+    def handle_api_listening_queue_attempt(self, data):
+        item, err = record_listening_queue_attempt(data if isinstance(data, dict) else {})
+        if err:
+            code = 404 if err == "item_not_found" else 400
+            self.send_json({"success": False, "error": err}, code)
+            return
+        self.send_json({"success": True, "item": item})
+
+    def handle_api_listening_queue_status(self, data):
+        result, err = update_listening_queue_status(data if isinstance(data, dict) else {})
+        if err:
+            code = 404 if err == "item_not_found" else 400
+            self.send_json({"success": False, "error": err}, code)
+            return
+        items = load_listening_queue()
+        active_count = sum(1 for it in items if it.get("status", "active") == "active")
+        mastered_count = sum(1 for it in items if it.get("status") == "mastered")
+        self.send_json({
+            "success": True,
+            **result,
+            "activeCount": active_count,
+            "masteredCount": mastered_count,
+        })
 
     def handle_api_enrich_gaps(self, data):
         vocab_map = KNOWLEDGE_MAP.get("mapa_vocabulario", {})

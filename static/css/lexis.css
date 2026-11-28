@@ -2805,6 +2805,195 @@ summary {
 .study-navigation { display: flex; gap: 8px; max-width: 1080px; margin: 12px auto; padding: 0 12px; }
 .study-navigation[hidden], .mode-pill-toggle[hidden] { display: none; }
 .study-navigation button { min-height: 44px; flex: 1; padding: 0 16px; justify-content: center; text-align: center; white-space: nowrap; }
+
+/* Listening Recognition + Dedicated Auditory Queue */
+.listening-exercise-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.listening-exercise-toggle {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.listening-rec-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.listening-rec-box[hidden],
+#listening-dictation-mode[hidden] {
+  display: none;
+}
+.video-player-container {
+  position: relative;
+  z-index: 1;
+}
+.listening-rec-prompt {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.listening-rec-primary-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.btn-rec-understood {
+  min-height: 46px;
+  font-weight: 600;
+  border-color: color-mix(in oklab, var(--color-known) 45%, var(--border));
+  color: var(--color-known);
+  background: color-mix(in oklab, var(--color-known) 10%, var(--card));
+}
+.btn-rec-understood:hover {
+  background: color-mix(in oklab, var(--color-known) 18%, var(--card));
+}
+.btn-rec-missed {
+  min-height: 46px;
+  font-weight: 600;
+  border-color: color-mix(in oklab, var(--color-unknown) 45%, var(--border));
+  color: var(--color-unknown);
+  background: color-mix(in oklab, var(--color-unknown) 10%, var(--card));
+}
+.btn-rec-missed:hover {
+  background: color-mix(in oklab, var(--color-unknown) 18%, var(--card));
+}
+.listening-rec-transcript {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.listening-rec-transcript[hidden] { display: none; }
+.rec-transcript-en { font-size: 16px; font-weight: 600; line-height: 1.45; }
+.rec-transcript-pt { font-size: 13px; color: var(--muted); }
+.rec-vocab-export {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.rec-vocab-label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.rec-word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rec-word-chip {
+  border: 1px solid var(--border);
+  background: var(--card-elevated);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 4px 9px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.rec-word-chip:hover {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+.listening-queue-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in oklab, var(--cyan) 20%, transparent);
+  color: var(--cyan);
+}
+.mode-pill-btn.active .listening-queue-badge {
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+}
+.listening-queue-badge[hidden] { display: none; }
+.listening-queue-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.listening-queue-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+.listening-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.listening-queue-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.listening-queue-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.listening-queue-source {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  color: var(--cyan);
+  font-weight: 600;
+  font-size: 11px;
+}
+.listening-queue-hits {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-known) 14%, transparent);
+  color: var(--color-known);
+  font-weight: 600;
+  font-size: 11px;
+}
+.listening-queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.listening-queue-transcript summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.listening-queue-transcript p {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .listening-rec-primary-row {
+    grid-template-columns: 1fr;
+  }
+}
 #view-module-library { max-width: 1080px; margin: 0 auto; padding: 16px 12px 100px; }
 #view-module-library > h2 { margin-bottom: 8px; }
 #view-module-library .video-toolbar-row > div { width: 100%; flex-basis: 100% !important; }

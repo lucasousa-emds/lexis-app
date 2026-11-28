@@ -579,18 +579,25 @@
       <div class="listening-title-row">
         <div>
           <span class="listening-pill">ESTUDAR · LISTENING</span>
-          <h2>Vídeo Ditado Interativo</h2>
+          <h2>Reconhecimento Auditivo</h2>
         </div>
         <div class="mode-pill-toggle">
-          <button type="button" class="mode-pill-btn active" id="btn-mode-video" onclick="switchListeningSubmode('video')">Vídeo Ditado</button>
+          <button type="button" class="mode-pill-btn active" id="btn-mode-video" onclick="switchListeningSubmode('video')">Vídeo</button>
           <button type="button" class="mode-pill-btn" id="btn-mode-audio" onclick="switchListeningSubmode('audio')">Escuta às Cegas</button>
+          <button type="button" class="mode-pill-btn" id="btn-mode-queue" onclick="switchListeningSubmode('queue')">Fila de Treino <span id="listening-queue-badge" class="listening-queue-badge" hidden>0</span></button>
         </div>
       </div>
-      <p class="listening-subtext" id="listening-submode-desc">O vídeo pausa sozinho a cada frase com legenda oculta. Digite o que ouviu para destravar o avanço.</p>
+      <p class="listening-subtext" id="listening-submode-desc">Ouça o trecho sem legenda e marque se entendeu na fala natural. O que não reconhecer vai para sua fila própria de repetição auditiva.</p>
 
-      <!-- SUBMODO 1: VIDEO DITADO -->
+      <!-- SUBMODO 1: VIDEO (RECONHECIMENTO PADRAO + DITADO OPCIONAL) -->
       <div id="submode-video-container" class="video-dictation-card">
-        <button type="button" class="dictation-btn" onclick="switchModule('library')">Escolher material na Biblioteca</button>
+        <div class="listening-exercise-bar">
+          <button type="button" class="dictation-btn" onclick="switchModule('library')">Escolher material na Biblioteca</button>
+          <div class="listening-exercise-toggle" role="group" aria-label="Modo de exercício do vídeo">
+            <button type="button" class="dictation-btn primary" id="btn-ex-recognition" aria-pressed="true" onclick="switchVideoExerciseMode('recognition')">Reconhecimento</button>
+            <button type="button" class="dictation-btn" id="btn-ex-dictation" aria-pressed="false" onclick="switchVideoExerciseMode('dictation')">Ditado (opcional)</button>
+          </div>
+        </div>
         <div class="video-player-container" id="video-wrapper">
           <div id="yt-player-frame"></div>
           <video id="local-video-player" playsinline style="width: 100%; height: 100%; object-fit: contain; display: none; background: #000;"></video>
@@ -609,30 +616,59 @@
             </div>
           </div>
 
-          <div id="dictation-word-slots" aria-label="Progresso por palavra" class="word-slots-container"></div>
-
-          <input type="text" id="dictation-input" aria-label="Sua transcrição do trecho" class="dictation-input-field" placeholder="Ouça o trecho e digite o que escutou..." autocomplete="off" spellcheck="false" oninput="onDictationInput(this.value)" onkeydown="onDictationKey(event)">
-
-          <div id="spelling-hint-box" role="status" aria-live="polite" class="spelling-hint-box" style="display: none;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-            <span id="spelling-hint-text">Quase lá.</span>
-          </div>
-
-          <div id="dictation-success-box" role="status" aria-live="polite" class="dictation-success-box" style="display: none;">
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-              <span id="dictation-result-label" style="color: var(--color-known); font-weight: 700;">Frase conferida</span>
-              <button type="button" class="dictation-btn primary" id="dictation-next-btn" onclick="nextDictationSegment()" style="padding: 6px 14px; font-size: 11px;">Próxima Frase (Enter)</button>
+          <!-- MODO PADRAO: RECONHECIMENTO (ENTENDI / NAO ENTENDI) -->
+          <div id="listening-recognition-mode" class="listening-rec-box">
+            <p class="listening-rec-prompt">Ouça o trecho sem legenda. Você reconheceu a fala natural?</p>
+            <div class="listening-rec-primary-row">
+              <button type="button" class="dictation-btn btn-rec-understood" id="btn-rec-understood" onclick="markListeningUnderstood()">Entendi</button>
+              <button type="button" class="dictation-btn btn-rec-missed" id="btn-rec-missed" onclick="markListeningNotUnderstood()">Não entendi · Salvar na Fila</button>
             </div>
-            <div id="dictation-revealed-en" style="font-size: 15px; font-weight: 600;">Sentence text</div>
-            <div id="dictation-revealed-pt" style="font-size: 12px; color: var(--muted);">Tradução para português</div>
+            <div class="dictation-actions-row">
+              <button type="button" class="dictation-btn" onclick="replayCurrentSegment()" title="Atalho: Alt+R">Repetir Trecho (Alt+R)</button>
+              <button type="button" class="dictation-btn" onclick="extendDictationSegment()" title="Amplia o fim do trecho em 2 segundos">Ouvir mais 2s</button>
+              <button type="button" class="dictation-btn" onclick="toggleDictationSpeed()" title="Reduzir ou restaurar velocidade">Velocidade</button>
+              <button type="button" class="dictation-btn" id="btn-rec-reveal" onclick="toggleRecognitionTranscript()">Mostrar transcrição</button>
+            </div>
+            <div id="listening-rec-transcript" class="listening-rec-transcript" hidden>
+              <div id="rec-transcript-en" class="rec-transcript-en"></div>
+              <div id="rec-transcript-pt" class="rec-transcript-pt"></div>
+              <div class="rec-vocab-export">
+                <span class="rec-vocab-label">Palavra realmente desconhecida? Clique para enviar ao Vocabulário (opcional):</span>
+                <div id="rec-word-chips" class="rec-word-chips"></div>
+              </div>
+              <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+                <button type="button" class="dictation-btn" onclick="saveCurrentSegmentToAnki()" style="color: var(--purple); font-size: 11px;">+ Enviar trecho para o Anki</button>
+              </div>
+            </div>
           </div>
 
-          <div class="dictation-actions-row">
-            <button type="button" class="dictation-btn" onclick="extendDictationSegment()" title="Amplia o fim do trecho em 2 segundos">Ouvir mais 2s</button>
-            <button type="button" class="dictation-btn" onclick="replayCurrentSegment()" title="Atalho: Alt+R">Repetir Trecho (Alt+R)</button>
-            <button type="button" class="dictation-btn" onclick="showNextWordHint()" title="Atalho: Alt+H">Pista da Palavra (Alt+H)</button>
-            <button type="button" class="dictation-btn" onclick="giveUpAndReveal()">Revelar Frase</button>
-            <button type="button" class="dictation-btn" id="dictation-save-btn" onclick="saveCurrentSegmentToAnki()" style="margin-left: auto; color: var(--purple);">+ Enviar Trecho para o Anki</button>
+          <!-- MODO OPCIONAL: DITADO -->
+          <div id="listening-dictation-mode" hidden>
+            <div id="dictation-word-slots" aria-label="Progresso por palavra" class="word-slots-container"></div>
+
+            <input type="text" id="dictation-input" aria-label="Sua transcrição do trecho" class="dictation-input-field" placeholder="Ouça o trecho e digite o que escutou..." autocomplete="off" spellcheck="false" oninput="onDictationInput(this.value)" onkeydown="onDictationKey(event)">
+
+            <div id="spelling-hint-box" role="status" aria-live="polite" class="spelling-hint-box" style="display: none;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <span id="spelling-hint-text">Quase lá.</span>
+            </div>
+
+            <div id="dictation-success-box" role="status" aria-live="polite" class="dictation-success-box" style="display: none;">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <span id="dictation-result-label" style="color: var(--color-known); font-weight: 700;">Frase conferida</span>
+                <button type="button" class="dictation-btn primary" id="dictation-next-btn" onclick="nextDictationSegment()" style="padding: 6px 14px; font-size: 11px;">Próxima Frase (Enter)</button>
+              </div>
+              <div id="dictation-revealed-en" style="font-size: 15px; font-weight: 600;">Sentence text</div>
+              <div id="dictation-revealed-pt" style="font-size: 12px; color: var(--muted);">Tradução para português</div>
+            </div>
+
+            <div class="dictation-actions-row">
+              <button type="button" class="dictation-btn" onclick="extendDictationSegment()" title="Amplia o fim do trecho em 2 segundos">Ouvir mais 2s</button>
+              <button type="button" class="dictation-btn" onclick="replayCurrentSegment()" title="Atalho: Alt+R">Repetir Trecho (Alt+R)</button>
+              <button type="button" class="dictation-btn" onclick="showNextWordHint()" title="Atalho: Alt+H">Pista da Palavra (Alt+H)</button>
+              <button type="button" class="dictation-btn" onclick="giveUpAndReveal()">Revelar Frase</button>
+              <button type="button" class="dictation-btn" id="dictation-save-btn" onclick="saveCurrentSegmentToAnki()" style="margin-left: auto; color: var(--purple);">+ Enviar Trecho para o Anki</button>
+            </div>
           </div>
           <details class="dictation-timing-controls">
             <summary>Ajustar sincronização do trecho</summary>
@@ -687,6 +723,10 @@
             <button type="button" class="dictation-btn" onclick="stepListeningTrack(-1)">Trecho anterior</button>
             <button type="button" class="dictation-btn" onclick="stepListeningTrack(1)">Proximo trecho</button>
           </div>
+          <div class="listening-rec-primary-row" style="margin: 12px 0;">
+            <button type="button" class="dictation-btn btn-rec-understood" onclick="markBlindAudioUnderstood()">Entendi</button>
+            <button type="button" class="dictation-btn btn-rec-missed" onclick="markBlindAudioNotUnderstood()">Não entendi · Salvar na Fila</button>
+          </div>
           <button type="button" class="btn-reveal-transcript" id="btn-reveal-transcript" onclick="toggleListeningReveal()">Revelar transcricao</button>
           <div class="transcript-hint">Ouca. Formule sua hipotese. So entao revele.</div>
 
@@ -709,12 +749,25 @@
             <h4>Como funciona</h4>
             <ol class="listening-steps">
               <li class="active">Ouca com atencao</li>
-              <li>Imagine o significado</li>
-              <li>Revele e compare</li>
-              <li>Leve para o Anki</li>
+              <li>Marque Entendi ou Salve na Fila</li>
+              <li>Revele e compare se precisar</li>
+              <li>Repita na Fila ate dominar</li>
             </ol>
           </div>
         </aside>
+      </div>
+
+      <!-- SUBMODO 3: FILA DE TREINO AUDITIVO (DEDICADA, SEPARADA DO VOCABULARIO) -->
+      <div id="submode-queue-container" class="listening-queue-shell" style="display: none;">
+        <div class="listening-queue-header">
+          <div class="listening-exercise-toggle" role="group" aria-label="Filtro da fila auditiva">
+            <button type="button" class="dictation-btn primary" id="btn-queue-filter-active" aria-pressed="true" onclick="setListeningQueueFilter('active')">Na fila</button>
+            <button type="button" class="dictation-btn" id="btn-queue-filter-mastered" aria-pressed="false" onclick="setListeningQueueFilter('mastered')">Dominados</button>
+          </div>
+          <span id="listening-queue-summary" style="font-size: 12.5px; color: var(--muted);">Carregando fila de treino auditivo...</span>
+          <button type="button" class="dictation-btn" onclick="loadListeningQueue()">Atualizar</button>
+        </div>
+        <div id="listening-queue-list" class="listening-queue-list"></div>
       </div>
 
       <!-- SUBMODO 3: IMERSAO CONTINUA (PODCAST PESSOAL) -->
