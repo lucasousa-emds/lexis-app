@@ -3781,10 +3781,36 @@
       </div>`;
     }
 
+    let currentAnalyticsScope = "core";
+
+    function switchAnalyticsScope(scope) {
+      if (!["core", "adv", "all"].includes(scope)) return;
+      currentAnalyticsScope = scope;
+      document.querySelectorAll("[data-ana-scope]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.anaScope === scope);
+      });
+      const titleEl = document.getElementById("ana-main-chart-title");
+      if (titleEl) {
+        const titles = {
+          core: "Curva de Domínio MWLD (Top 1.000 a 10.000)",
+          adv: "Vocabulário Avançado C1–C2 (Top 11.000 a 20.000)",
+          all: "Panorama Completo MWLD (Top 1.000 a 20.000)"
+        };
+        titleEl.textContent = titles[scope];
+      }
+      if (lastAnalyticsData) renderAnalyticsMainView(lastAnalyticsData);
+    }
+
     function renderAnalyticsMainView(data) {
       const cefrBox = document.getElementById("ana-cefr-bars");
       if (!cefrBox) return;
-      const bands = data.cefr_bands || [];
+      const core = data.cefr_bands || [];
+      const adv = data.cefr_bands_advanced || [];
+      const bands = currentAnalyticsScope === "adv" ? adv : currentAnalyticsScope === "all" ? [...core, ...adv] : core;
+      if (!bands.length) {
+        cefrBox.innerHTML = '<div style="font-size: 12px; color: var(--muted); padding: 12px;">Sem faixas disponíveis neste escopo.</div>';
+        return;
+      }
       if (currentAnalyticsView === "radar") {
         cefrBox.innerHTML = renderAnalyticsRadarSvg(bands);
       } else if (currentAnalyticsView === "heatmap") {
@@ -3794,6 +3820,125 @@
       } else {
         cefrBox.innerHTML = bands.map(renderAnalyticsBandRow).join("");
       }
+    }
+
+    function renderAnalyticsConsistencyHeatmap(heatmap, summary) {
+      const box = document.getElementById("ana-consistency-heatmap");
+      const pills = document.getElementById("ana-heatmap-pills");
+      if (!box) return;
+      const s = summary || {};
+      if (pills) {
+        const bestLabel = s.best_day && s.best_day.count > 0
+          ? `${s.best_day.count} (${s.best_day.date.slice(8, 10)}/${s.best_day.date.slice(5, 7)})`
+          : "0";
+        pills.innerHTML = `
+          <span class="ana-stat-pill">7 dias: <strong>${(s.last_7d_total || 0).toLocaleString('pt-BR')}</strong></span>
+          <span class="ana-stat-pill">30 dias: <strong>${(s.last_30d_total || 0).toLocaleString('pt-BR')}</strong></span>
+          <span class="ana-stat-pill">Dias ativos (12 sem.): <strong>${s.active_days_84d || 0}/84</strong></span>
+          <span class="ana-stat-pill">Recorde diário: <strong>${bestLabel}</strong></span>
+        `;
+      }
+      const days = Array.isArray(heatmap) ? heatmap : [];
+      if (!days.length) {
+        box.innerHTML = '<span style="font-size: 12px; color: var(--muted);">Sem dados diários registrados ainda.</span>';
+        return;
+      }
+      const levelFor = (c) => c <= 0 ? 0 : c <= 15 ? 1 : c <= 50 ? 2 : c <= 120 ? 3 : 4;
+      const cells = days.map(d => {
+        const lvl = levelFor(d.count || 0);
+        const dtFmt = `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}/${d.date.slice(0, 4)}`;
+        return `<div class="ana-cal-cell" data-lvl="${lvl}" title="${dtFmt}: ${d.count || 0} avaliações"></div>`;
+      }).join("");
+      box.innerHTML = `
+        <div class="ana-cal-grid" role="img" aria-label="Mapa de calor de consistência nos últimos 84 dias">${cells}</div>
+        <div class="ana-cal-legend">
+          <span>Menos</span>
+          <i class="ana-cal-cell" data-lvl="0"></i>
+          <i class="ana-cal-cell" data-lvl="1"></i>
+          <i class="ana-cal-cell" data-lvl="2"></i>
+          <i class="ana-cal-cell" data-lvl="3"></i>
+          <i class="ana-cal-cell" data-lvl="4"></i>
+          <span>Mais</span>
+        </div>
+      `;
+    }
+
+    function renderAnalyticsRoiDecks(priorityDecks) {
+      const box = document.getElementById("ana-roi-list");
+      if (!box) return;
+      const items = Array.isArray(priorityDecks) ? priorityDecks : [];
+      if (!items.length) {
+        box.innerHTML = '<div style="font-size: 12px; color: var(--muted);">Todas as faixas principais já foram concluídas.</div>';
+        return;
+      }
+      box.innerHTML = items.map(it => `
+        <div class="ana-roi-item">
+          <div style="flex: 1; min-width: 0;">
+            <div style="display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px;">
+              <strong>${escapeHtmlSafe(it.subdeck.toUpperCase())} · ${escapeHtmlSafe(it.label)}</strong>
+              <span style="color: var(--cyan); font-weight: 600;">${it.coverage_pct}% dominado</span>
+            </div>
+            <div style="font-size: 11px; color: var(--muted); margin-top: 2px;">
+              Faltam ${it.remaining} por triar · ${it.gaps} gaps mapeados (de ${it.total})
+            </div>
+            <div class="ana-roi-bar"><b style="width: ${Math.min(100, it.coverage_pct)}%;"></b></div>
+          </div>
+          <button type="button" class="dictation-btn primary" style="padding: 6px 12px; font-size: 11.5px;" onclick="jumpToDeckFromAnalytics('${escapeHtmlSafe(it.subdeck)}')">Focar</button>
+        </div>
+      `).join("");
+    }
+
+    function renderAnalyticsFunnel(funnel) {
+      const box = document.getElementById("ana-funnel-box");
+      if (!box || !funnel) return;
+      const top = Math.max(1, funnel.evaluated || 0);
+      const stages = [
+        { label: "1. Acepções Triadas", val: funnel.evaluated || 0, base: top, color: "var(--blue)" },
+        { label: "2. Gaps & Dúvidas Capturados", val: funnel.captured_gaps || 0, base: top, color: "var(--color-unknown)" },
+        { label: "3. Frases i+1 Validadas", val: funnel.validated_i1 || 0, base: Math.max(1, funnel.captured_gaps || 1), color: "var(--amber)" },
+        { label: "4. Cartões Injetados no Anki", val: funnel.injected_anki || 0, base: Math.max(1, funnel.validated_i1 || 1), color: "var(--color-known)" },
+      ];
+      box.innerHTML = stages.map((st, idx) => {
+        const widthPct = idx === 0 ? 100 : Math.min(100, Math.max(4, Math.round((st.val / top) * 100)));
+        const convPct = Math.round((st.val / st.base) * 100);
+        return `
+          <div class="ana-funnel-stage">
+            <div class="ana-funnel-meta">
+              <span style="color: var(--text); font-weight: 500;">${st.label}</span>
+              <span><strong>${st.val.toLocaleString('pt-BR')}</strong> <span style="color: var(--muted); font-size: 11px;">(${idx === 0 ? '100%' : convPct + '% da etapa ant.'})</span></span>
+            </div>
+            <div class="ana-funnel-track">
+              <div class="ana-funnel-fill" style="width: ${widthPct}%; background: ${st.color};"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderAnalyticsListeningPanel(ls) {
+      const box = document.getElementById("ana-listening-panel");
+      if (!box) return;
+      const s = ls || {};
+      box.innerHTML = `
+        <div class="ana-listening-grid">
+          <div class="ana-mini-stat">
+            <small>Trechos na Fila</small>
+            <strong style="color: var(--cyan);">${s.active_clips || 0}</strong>
+          </div>
+          <div class="ana-mini-stat">
+            <small>Trechos Dominados</small>
+            <strong style="color: var(--color-known);">${s.mastered_clips || 0}</strong>
+          </div>
+          <div class="ana-mini-stat">
+            <small>Acertos 1.0x sem legenda</small>
+            <strong>${s.independent_hits || 0}</strong>
+          </div>
+          <div class="ana-mini-stat">
+            <small>Acervo Salvo</small>
+            <strong>${s.mined_books || 0} obra(s) · ${s.saved_videos || 0} vídeo(s)</strong>
+          </div>
+        </div>
+      `;
     }
 
     function renderAnalyticsDonut(tot) {
@@ -3886,6 +4031,8 @@
 
         const ul = data.user_level || {};
         const tot = data.totals || {};
+        const act = data.activity_summary || {};
+        const ls = data.listening_stats || {};
         document.getElementById('ana-kpi-cefr').textContent = `${ul.code || 'B1'} · ${ul.label || ''}`;
         document.getElementById('ana-kpi-cefr-desc').textContent = ul.desc || '';
         document.getElementById('ana-kpi-mapped').textContent = (tot.mapped_terms || 0).toLocaleString('pt-BR');
@@ -3895,7 +4042,31 @@
         document.getElementById('ana-kpi-jev').textContent = tot.jev_false_friends || 0;
         document.getElementById('ana-kpi-jev-sub').textContent = `${tot.jev_analyzed || 0} julgamentos em cache Jev`;
 
+        const compEl = document.getElementById('ana-kpi-comp');
+        const compSub = document.getElementById('ana-kpi-comp-sub');
+        if (compEl) compEl.textContent = `${tot.estimated_text_comprehension_pct || 0}%`;
+        if (compSub) compSub.textContent = `${(tot.known_unique_20k || 0).toLocaleString('pt-BR')} lemas únicos dominados (1k–20k)`;
+
+        const streakEl = document.getElementById('ana-kpi-streak');
+        const streakSub = document.getElementById('ana-kpi-streak-sub');
+        if (streakEl) streakEl.textContent = `${act.current_streak || 0} dia(s)`;
+        if (streakSub) streakSub.textContent = `Recorde: ${act.longest_streak || 0}d · ${(act.last_7d_total || 0).toLocaleString('pt-BR')} nos últimos 7d`;
+
+        const listEl = document.getElementById('ana-kpi-listening');
+        const listSub = document.getElementById('ana-kpi-listening-sub');
+        if (listEl) listEl.textContent = `${ls.independent_hits || 0} acertos 1.0x`;
+        if (listSub) listSub.textContent = `${ls.active_clips || 0} na fila · ${ls.mastered_clips || 0} dominado(s)`;
+
+        const ankiEl = document.getElementById('ana-kpi-anki');
+        const ankiSub = document.getElementById('ana-kpi-anki-sub');
+        if (ankiEl) ankiEl.textContent = (tot.injected_cards || 0).toLocaleString('pt-BR');
+        if (ankiSub) ankiSub.textContent = `${tot.ready_i1 || 0} prontos i+1 · ${tot.waiting_i1 || 0} aguardando frase`;
+
+        renderAnalyticsConsistencyHeatmap(data.heatmap_84d || [], act);
         renderAnalyticsMainView(data);
+        renderAnalyticsRoiDecks(data.priority_decks || []);
+        renderAnalyticsFunnel(data.pipeline_funnel || {});
+        renderAnalyticsListeningPanel(ls);
         renderAnalyticsDonut(tot);
 
         const structBox = document.getElementById('ana-struct-bars');

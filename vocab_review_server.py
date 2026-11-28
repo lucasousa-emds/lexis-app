@@ -17,7 +17,7 @@ import queue
 import urllib.request
 import urllib.parse
 import urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import threading
 import sqlite3
@@ -3425,11 +3425,20 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if len(conf_dt) == 10 and conf_dt[4] == "-":
                     daily_counts[conf_dt] = daily_counts.get(conf_dt, 0) + 1
 
+        def _default_cefr_for_subdeck(sub):
+            m = re.match(r"^(\d{2})k$", sub)
+            if m:
+                num = int(m.group(1))
+                if num <= 15:
+                    return {"code": "C1", "label": f"Top {num}.000", "desc": "Fluência Avançada Acadêmica/Literária"}
+                return {"code": "C2", "label": f"Top {num}.000", "desc": "Domínio Nativo Raro e Erudito"}
+            return {"code": "B2", "label": sub, "desc": ""}
+
         def compute_band_metrics(subdeck_list):
             bands = []
             for s in subdeck_list:
                 entries = MWLD_BY_SUBDECK.get(s, [])
-                cefr = CEFR_INFO.get(s, {"code": "B1", "label": s, "desc": ""})
+                cefr = CEFR_INFO.get(s) or _default_cefr_for_subdeck(s)
                 seen = set()
                 b_known = 0
                 b_gaps = 0
@@ -3482,7 +3491,104 @@ class RequestHandler(BaseHTTPRequestHandler):
             return bands
 
         cefr_bands = compute_band_metrics(["01k", "02k", "03k", "04k", "05k", "06k", "07k", "08k", "09k", "10k"])
+        adv_keys = [k for k in ["11k", "12k", "13k", "14k", "15k", "16k", "17k", "18k", "19k", "20k"] if k in MWLD_BY_SUBDECK]
+        cefr_bands_advanced = compute_band_metrics(adv_keys)
         structures_bands = compute_band_metrics(["pv-top150", "pv-all", "collocations", "idioms"])
+
+        # Estimativa empirica de compreensao textual (pesos de Zipf sobre corpus geral em ingles)
+        zipf_weights = {
+            "01k": 74.0, "02k": 8.8, "03k": 4.3, "04k": 2.6, "05k": 1.8,
+            "06k": 1.3, "07k": 1.0, "08k": 0.8, "09k": 0.7, "10k": 0.6,
+        }
+        est_comp = 0.0
+        for b in cefr_bands:
+            w = zipf_weights.get(b["subdeck"], 0.0)
+            ratio = (b["known"] / b["total"]) if b["total"] > 0 else 0.0
+            est_comp += w * ratio
+        for b in cefr_bands_advanced:
+            ratio = (b["known"] / b["total"]) if b["total"] > 0 else 0.0
+            est_comp += 0.35 * ratio
+        estimated_text_comprehension_pct = round(min(99.4, est_comp), 1)
+        known_unique_20k = sum(b["known"] for b in (cefr_bands + cefr_bands_advanced))
+
+        # Mapa de consistencia de 84 dias (12 semanas) + streaks + somas 7d/30d
+        today_dt = datetime.now(timezone.utc).date()
+        heatmap_84d = []
+        for offset in range(83, -1, -1):
+            d_obj = today_dt - timedelta(days=offset)
+            d_str = d_obj.isoformat()
+            cnt = daily_counts.get(d_str, 0)
+            heatmap_84d.append({
+                "date": d_str,
+                "count": cnt,
+                "weekday": d_obj.weekday(),  # 0=Mon .. 6=Sun
+            })
+        last_7d_total = sum(x["count"] for x in heatmap_84d[-7:])
+        last_30d_total = sum(x["count"] for x in heatmap_84d[-30:])
+        active_days_84d = sum(1 for x in heatmap_84d if x["count"] > 0)
+
+        current_streak = 0
+        check_dt = today_dt
+        if daily_counts.get(check_dt.isoformat(), 0) == 0:
+            check_dt = today_dt - timedelta(days=1)
+        while daily_counts.get(check_dt.isoformat(), 0) > 0:
+            current_streak += 1
+            check_dt = check_dt - timedelta(days=1)
+
+        longest_streak = 0
+        run_streak = 0
+        prev_date = None
+        for d_str in sorted(k for k, v in daily_counts.items() if v > 0):
+            try:
+                cur_date = datetime.strptime(d_str, "%Y-%m-%d").date()
+            except Exception:
+                continue
+            if prev_date and (cur_date - prev_date).days == 1:
+                run_streak += 1
+            else:
+                run_streak = 1
+            if run_streak > longest_streak:
+                longest_streak = run_streak
+            prev_date = cur_date
+
+        best_day_date, best_day_count = ("", 0)
+        if daily_counts:
+            best_day_date, best_day_count = max(daily_counts.items(), key=lambda kv: kv[1])
+
+        # Telemetria de Listening (desacoplada) e Biblioteca
+        lq_items = load_listening_queue()
+        lq_active = sum(1 for it in lq_items if it.get("status", "active") == "active")
+        lq_mastered = sum(1 for it in lq_items if it.get("status") == "mastered")
+        lq_attempts = sum(int(it.get("attempts", 0)) for it in lq_items)
+        lq_indep_hits = sum(int(it.get("independentHits", 0)) for it in lq_items)
+        lib_videos = load_library_videos()
+
+        # Gargalos de maior ROI (onde faltam termos nas faixas de maior impacto)
+        roi_weights = {
+            "01k": 10.0, "pv-top150": 9.2, "02k": 8.5, "03k": 7.0,
+            "collocations": 6.5, "04k": 5.5, "idioms": 5.0, "05k": 4.2,
+            "06k": 3.4, "07k": 2.8, "08k": 2.3, "09k": 1.9, "10k": 1.5,
+        }
+        priority_candidates = []
+        for b in (cefr_bands + structures_bands):
+            actionable = b["remaining"] + b["gaps"] + b["doubts"]
+            if b["total"] <= 0 or actionable <= 0:
+                continue
+            w = roi_weights.get(b["subdeck"], 1.0)
+            coverage_of_total = round((b["known"] / b["total"]) * 100, 1)
+            score = round(w * (actionable / b["total"]) * 10, 2)
+            priority_candidates.append({
+                "subdeck": b["subdeck"],
+                "label": b["label"],
+                "cefr_code": b["cefr_code"],
+                "known": b["known"],
+                "gaps": b["gaps"] + b["doubts"],
+                "remaining": b["remaining"],
+                "total": b["total"],
+                "coverage_pct": coverage_of_total,
+                "roi_score": score,
+            })
+        priority_decks = sorted(priority_candidates, key=lambda x: x["roi_score"], reverse=True)[:5]
 
         jev_total = len(JEV_CACHE)
         jev_false_friends = sum(
@@ -3510,11 +3616,39 @@ class RequestHandler(BaseHTTPRequestHandler):
                 "ready_i1": ready_i1,
                 "waiting_i1": waiting_i1,
                 "mastery_rate": mastery_rate,
+                "estimated_text_comprehension_pct": estimated_text_comprehension_pct,
+                "known_unique_20k": known_unique_20k,
                 "total_indexed_mwld": len(MWLD_ENTRIES),
                 "jev_analyzed": jev_total,
                 "jev_false_friends": jev_false_friends + len(FALSE_COGNATES)
             },
+            "activity_summary": {
+                "current_streak": current_streak,
+                "longest_streak": longest_streak,
+                "last_7d_total": last_7d_total,
+                "last_30d_total": last_30d_total,
+                "active_days_84d": active_days_84d,
+                "best_day": {"date": best_day_date, "count": best_day_count},
+            },
+            "heatmap_84d": heatmap_84d,
+            "listening_stats": {
+                "active_clips": lq_active,
+                "mastered_clips": lq_mastered,
+                "total_clips": len(lq_items),
+                "total_attempts": lq_attempts,
+                "independent_hits": lq_indep_hits,
+                "saved_videos": len(lib_videos),
+                "mined_books": len(MEDIA_DECKS),
+            },
+            "pipeline_funnel": {
+                "evaluated": total_eval_senses,
+                "captured_gaps": total_gaps + total_doubts + total_in_study,
+                "validated_i1": ready_i1 + injected_cards,
+                "injected_anki": injected_cards,
+            },
+            "priority_decks": priority_decks,
             "cefr_bands": cefr_bands,
+            "cefr_bands_advanced": cefr_bands_advanced,
             "structures_bands": structures_bands,
             "pos_breakdown": pos_counts,
             "daily_timeline": timeline

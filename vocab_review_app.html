@@ -978,7 +978,7 @@
         <button type="button" class="dictation-btn" onclick="loadAnalyticsModule(true)">Atualizar Telemetria</button>
       </div>
 
-      <div class="kpi-grid-4 tnum">
+      <div class="kpi-grid-4 tnum" style="margin-bottom: 12px;">
         <div class="kpi-card">
           <div class="kpi-card-label">Nível Operacional</div>
           <div id="ana-kpi-cefr" class="kpi-card-val" style="font-size: 20px; color: var(--cyan);">--</div>
@@ -995,31 +995,96 @@
           <div id="ana-kpi-breakdown" class="kpi-card-sub">Conhecidos vs Gaps</div>
         </div>
         <div class="kpi-card">
+          <div class="kpi-card-label">Compreensão Textual (Zipf)</div>
+          <div id="ana-kpi-comp" class="kpi-card-val" style="color: var(--blue);">0%</div>
+          <div id="ana-kpi-comp-sub" class="kpi-card-sub">Estimativa em textos reais</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid-4 tnum" style="margin-bottom: 16px;">
+        <div class="kpi-card">
+          <div class="kpi-card-label">Consistência (Streak)</div>
+          <div id="ana-kpi-streak" class="kpi-card-val" style="color: var(--amber);">0 dias</div>
+          <div id="ana-kpi-streak-sub" class="kpi-card-sub">0 avaliações nos últimos 7d</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-card-label">Reconhecimento Auditivo</div>
+          <div id="ana-kpi-listening" class="kpi-card-val" style="color: var(--cyan);">0</div>
+          <div id="ana-kpi-listening-sub" class="kpi-card-sub">0 na fila · 0 dominados</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-card-label">Pipeline SRS (Anki i+1)</div>
+          <div id="ana-kpi-anki" class="kpi-card-val" style="color: var(--color-known);">0</div>
+          <div id="ana-kpi-anki-sub" class="kpi-card-sub">0 prontos para injetar</div>
+        </div>
+        <div class="kpi-card">
           <div class="kpi-card-label">Proteção Cognitiva Jev</div>
           <div id="ana-kpi-jev" class="kpi-card-val" style="color: var(--purple);">0</div>
           <div id="ana-kpi-jev-sub" class="kpi-card-sub">Falsos amigos monitorados</div>
         </div>
       </div>
 
-      <div class="analytics-split-grid">
-        <div class="surface-panel">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
-            <div>
-              <h3 style="font-size: 14px; margin-bottom: 2px;">Curva de Domínio MWLD (Top 1.000 a 10.000)</h3>
-              <span style="font-size: 11px; color: var(--muted);">Verde: Conhecido · Coral: Gap · Âmbar: Dúvida</span>
-            </div>
-            <div class="mode-pill-toggle ana-view-tabs" id="ana-view-tabs" role="tablist" aria-label="Modo de visualização dos dados">
-              <button type="button" class="mode-pill-btn active" data-ana-view="bars" onclick="switchAnalyticsView('bars')">Barras</button>
-              <button type="button" class="mode-pill-btn" data-ana-view="radar" onclick="switchAnalyticsView('radar')">Radar</button>
-              <button type="button" class="mode-pill-btn" data-ana-view="heatmap" onclick="switchAnalyticsView('heatmap')">Matriz</button>
-              <button type="button" class="mode-pill-btn" data-ana-view="curve" onclick="switchAnalyticsView('curve')">Curva</button>
-            </div>
+      <!-- MAPA DE CONSISTENCIA DE 12 SEMANAS (84 DIAS) -->
+      <div class="surface-panel tnum" style="margin-bottom: 16px;">
+        <div class="ana-heatmap-head">
+          <div>
+            <h3 style="font-size: 14px; margin-bottom: 2px;">Mapa de Consistência · Últimas 12 Semanas</h3>
+            <span id="ana-heatmap-caption" style="font-size: 11px; color: var(--muted);">Intensidade diária de triagem e estudo</span>
           </div>
-          <div id="ana-cefr-bars" style="display: flex; flex-direction: column; gap: 8px;"></div>
+          <div id="ana-heatmap-pills" class="ana-heatmap-pills"></div>
+        </div>
+        <div id="ana-consistency-heatmap" class="ana-consistency-wrap"></div>
+      </div>
+
+      <div class="analytics-split-grid">
+        <div style="display: flex; flex-direction: column; gap: 16px;">
+          <div class="surface-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
+              <div>
+                <h3 id="ana-main-chart-title" style="font-size: 14px; margin-bottom: 2px;">Curva de Domínio MWLD (Top 1.000 a 10.000)</h3>
+                <span style="font-size: 11px; color: var(--muted);">Verde: Conhecido · Coral: Gap · Âmbar: Dúvida</span>
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+                <div class="mode-pill-toggle" id="ana-scope-tabs" role="group" aria-label="Escopo das faixas de frequência">
+                  <button type="button" class="mode-pill-btn active" data-ana-scope="core" onclick="switchAnalyticsScope('core')">1k–10k</button>
+                  <button type="button" class="mode-pill-btn" data-ana-scope="adv" onclick="switchAnalyticsScope('adv')">11k–20k</button>
+                  <button type="button" class="mode-pill-btn" data-ana-scope="all" onclick="switchAnalyticsScope('all')">1k–20k</button>
+                </div>
+                <div class="mode-pill-toggle ana-view-tabs" id="ana-view-tabs" role="tablist" aria-label="Modo de visualização dos dados">
+                  <button type="button" class="mode-pill-btn active" data-ana-view="bars" onclick="switchAnalyticsView('bars')">Barras</button>
+                  <button type="button" class="mode-pill-btn" data-ana-view="radar" onclick="switchAnalyticsView('radar')">Radar</button>
+                  <button type="button" class="mode-pill-btn" data-ana-view="heatmap" onclick="switchAnalyticsView('heatmap')">Matriz</button>
+                  <button type="button" class="mode-pill-btn" data-ana-view="curve" onclick="switchAnalyticsView('curve')">Curva</button>
+                </div>
+              </div>
+            </div>
+            <div id="ana-cefr-bars" class="tnum" style="display: flex; flex-direction: column; gap: 8px;"></div>
+          </div>
+
+          <div class="surface-panel tnum">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+              <div>
+                <h3 style="font-size: 14px; margin-bottom: 2px;">Gargalos de Maior Retorno (ROI Léxico)</h3>
+                <span style="font-size: 11px; color: var(--muted);">Onde estudar menos palavras gera o maior salto real de compreensão</span>
+              </div>
+            </div>
+            <div id="ana-roi-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
+          </div>
+
+          <div class="surface-panel tnum">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <div>
+                <h3 style="font-size: 14px; margin-bottom: 2px;">Funil de Aquisição Krashen i+1</h3>
+                <span style="font-size: 11px; color: var(--muted);">Conversão desde a triagem até o baralho ativo no Anki</span>
+              </div>
+              <button type="button" class="pill-btn" onclick="switchModule('anki')">Abrir Anki Hub</button>
+            </div>
+            <div id="ana-funnel-box" style="display: flex; flex-direction: column; gap: 10px;"></div>
+          </div>
         </div>
 
         <div style="display: flex; flex-direction: column; gap: 16px;">
-          <div class="surface-panel">
+          <div class="surface-panel tnum">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
               <h3 style="font-size: 14px;">Composição da Triagem</h3>
               <span style="font-size: 11px; color: var(--muted);">Proporção global</span>
@@ -1027,24 +1092,32 @@
             <div id="ana-donut-panel" class="ana-donut-wrap"></div>
           </div>
 
-          <div class="surface-panel">
+          <div class="surface-panel tnum">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+              <h3 style="font-size: 14px;">Telemetria de Listening</h3>
+              <button type="button" class="pill-btn" onclick="switchStudyMode('listening', 'queue')">Abrir Fila</button>
+            </div>
+            <div id="ana-listening-panel" style="display: flex; flex-direction: column; gap: 10px;"></div>
+          </div>
+
+          <div class="surface-panel tnum">
             <h3 style="font-size: 14px; margin-bottom: 12px;">Minhas Obras (Cobertura 95%)</h3>
             <div id="ana-media-obras" style="display: flex; flex-direction: column; gap: 8px;">
               <div style="font-size: 12px; color: var(--muted);">Carregando biblioteca...</div>
             </div>
           </div>
 
-          <div class="surface-panel">
+          <div class="surface-panel tnum">
             <h3 style="font-size: 14px; margin-bottom: 12px;">Estruturas e Chunks Nativos</h3>
             <div id="ana-struct-bars" style="display: flex; flex-direction: column; gap: 8px;"></div>
           </div>
 
-          <div class="surface-panel">
+          <div class="surface-panel tnum">
             <h3 style="font-size: 14px; margin-bottom: 12px;">Distribuição por Classe (POS) e Ritmo</h3>
             <div id="ana-pos-grid" style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px;"></div>
             <div style="border-top: 1px solid var(--line); padding-top: 12px;">
               <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                <span style="font-size: 11px; color: var(--muted);">Atividade Recente de Triagem <strong id="ana-tl-avg" style="color: var(--text); margin-left: 6px;"></strong></span>
+                <span style="font-size: 11px; color: var(--muted);">Atividade Recente (14 dias ativos) <strong id="ana-tl-avg" style="color: var(--text); margin-left: 6px;"></strong></span>
                 <button type="button" id="ana-tl-toggle" class="pill-btn" onclick="toggleAnalyticsTimelineStyle()">Ver Linha</button>
               </div>
               <div id="ana-timeline-bars" style="display: flex; align-items: flex-end; gap: 6px; min-height: 76px;"></div>
