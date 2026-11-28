@@ -446,6 +446,56 @@
           </div>
         </div>
       </div>
+
+      <div id="media-result-section" style="display: none; margin-top: 18px;">
+        <div class="surface-panel" style="margin-bottom: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
+            <div>
+              <span class="subdeck-badge" id="media-res-badge">DECK DE MÍDIA</span>
+              <h3 id="media-res-title" style="font-size: 18px; margin-top: 6px;">Obra</h3>
+              <div id="media-res-subtitle" style="font-size: 12px; color: var(--muted);">Capítulo</div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" id="btn-media-open-focus" class="btn-batch-action btn-batch-save" onclick="openActiveMediaInFocus()">Estudar no Modo Foco</button>
+              <button type="button" id="btn-media-open-podcast" class="dictation-btn" style="color: var(--purple);" onclick="openActiveMediaInPodcast()">Ouvir Frases no Podcast</button>
+              <button type="button" class="dictation-btn" onclick="closeMediaDeckDetail()">Fechar detalhes</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid-4 tnum" style="margin-bottom: 16px;">
+            <div class="kpi-card">
+              <div class="kpi-card-label">Cobertura Atual</div>
+              <div id="media-kpi-cov" class="kpi-card-val" style="color: var(--cyan);">0%</div>
+              <div id="media-kpi-tokens" class="kpi-card-sub">0 palavras analisadas</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-card-label">Meta 95% (Leitura Fluida)</div>
+              <div id="media-kpi-95" class="kpi-card-val" style="color: var(--color-known);">0</div>
+              <div id="media-kpi-95-sub" class="kpi-card-sub">palavras-chave restantes</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-card-label">Cobertura Pós-Deck</div>
+              <div id="media-kpi-proj" class="kpi-card-val" style="color: var(--blue);">0%</div>
+              <div id="media-kpi-decksize" class="kpi-card-sub">0 termos no deck</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-card-label">Expressões &amp; Chunks</div>
+              <div id="media-kpi-expr" class="kpi-card-val" style="color: var(--purple);">0</div>
+              <div class="kpi-card-sub">phrasal verbs, idioms, collocations</div>
+            </div>
+          </div>
+
+          <div id="media-coverage-curve-box" style="margin-bottom: 16px;"></div>
+
+          <div class="media-preview-tabs">
+            <div class="mode-pill-toggle" style="margin-bottom: 12px;">
+              <button type="button" class="mode-pill-btn active" id="btn-media-tab-words" onclick="switchMediaPreviewTab('words')">Palavras-Chave da Obra</button>
+              <button type="button" class="mode-pill-btn" id="btn-media-tab-expr" onclick="switchMediaPreviewTab('expressions')">Expressões e Modos de Dizer</button>
+            </div>
+            <div id="media-preview-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- ABA 2: LIVROS E TEXTOS (MEDIA MINER 95%) -->
@@ -507,62 +557,13 @@
             <button type="button" id="btn-mine-media" class="btn-batch-action btn-batch-save" onclick="runMediaMine()">Analisar e Gerar Deck</button>
           </div>
         </div>
-
-        <div id="media-result-section" style="display: none; margin-top: 18px;">
-          <div class="surface-panel" style="margin-bottom: 16px;">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
-              <div>
-                <span class="subdeck-badge" id="media-res-badge">DECK DE MÍDIA</span>
-                <h3 id="media-res-title" style="font-size: 18px; margin-top: 6px;">Obra</h3>
-                <div id="media-res-subtitle" style="font-size: 12px; color: var(--muted);">Capítulo</div>
-              </div>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <button type="button" id="btn-media-open-focus" class="btn-batch-action btn-batch-save" onclick="openActiveMediaInFocus()">Estudar no Modo Foco</button>
-                <button type="button" id="btn-media-open-podcast" class="dictation-btn" style="color: var(--purple);" onclick="openActiveMediaInPodcast()">Ouvir Frases no Podcast</button>
-              </div>
-            </div>
-
-            <div class="kpi-grid-4 tnum" style="margin-bottom: 16px;">
-              <div class="kpi-card">
-                <div class="kpi-card-label">Cobertura Atual</div>
-                <div id="media-kpi-cov" class="kpi-card-val" style="color: var(--cyan);">0%</div>
-                <div id="media-kpi-tokens" class="kpi-card-sub">0 palavras analisadas</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-card-label">Meta 95% (Leitura Fluida)</div>
-                <div id="media-kpi-95" class="kpi-card-val" style="color: var(--color-known);">0</div>
-                <div class="kpi-card-sub">palavras-chave restantes</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-card-label">Cobertura Pós-Deck</div>
-                <div id="media-kpi-proj" class="kpi-card-val" style="color: var(--blue);">0%</div>
-                <div id="media-kpi-decksize" class="kpi-card-sub">0 termos no deck</div>
-              </div>
-              <div class="kpi-card">
-                <div class="kpi-card-label">Expressões &amp; Chunks</div>
-                <div id="media-kpi-expr" class="kpi-card-val" style="color: var(--purple);">0</div>
-                <div class="kpi-card-sub">phrasal verbs, idioms, collocations</div>
-              </div>
-            </div>
-
-            <div id="media-coverage-curve-box" style="margin-bottom: 16px;"></div>
-
-            <div class="media-preview-tabs">
-              <div class="mode-pill-toggle" style="margin-bottom: 12px;">
-                <button type="button" class="mode-pill-btn active" id="btn-media-tab-words" onclick="switchMediaPreviewTab('words')">Palavras-Chave da Obra</button>
-                <button type="button" class="mode-pill-btn" id="btn-media-tab-expr" onclick="switchMediaPreviewTab('expressions')">Expressões e Modos de Dizer</button>
-              </div>
-              <div id="media-preview-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
 
-    <!-- ABA 3: VIDEOS (YOUTUBE SALVO + VIDEO LOCAL) -->
+    <!-- ABA 3: VIDEOS (ADICIONAR YOUTUBE OU VIDEO LOCAL) -->
     <div id="lib-panel-videos" class="library-panel" hidden>
-      <div class="surface-panel" style="margin-bottom: 16px;">
-        <h3 style="font-size: 14px; margin-bottom: 10px;">Vídeos para Listening</h3>
+      <div class="surface-panel">
+        <h3 style="font-size: 14px; margin-bottom: 10px;">Adicionar Vídeo para Listening</h3>
         <div class="video-toolbar-row">
           <div class="mode-pill-toggle">
             <button type="button" id="btn-src-yt" class="dictation-btn active" onclick="switchVideoSource('youtube')" style="padding: 5px 10px; font-size: 11px;">YouTube / Treinos</button>
@@ -572,7 +573,7 @@
           <div id="yt-controls-wrap" style="display: flex; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
             <input type="text" id="yt-title-input" class="select-custom" placeholder="Título opcional (ex: Podcast Lex Fridman)" style="flex: 0 1 210px; min-width: 170px;">
             <input type="text" id="yt-url-input" class="select-custom" placeholder="Cole o link do YouTube (https://www.youtube.com/watch?v=...)" style="flex: 1; min-width: 210px;">
-            <button type="button" class="dictation-btn primary" onclick="saveAndLoadYoutubeVideo()">Salvar e Carregar</button>
+            <button type="button" class="dictation-btn primary" onclick="saveAndLoadYoutubeVideo()">Salvar na Biblioteca</button>
             <button type="button" class="dictation-btn" onclick="loadVideoFromInput()">Só Carregar</button>
             <select id="video-preset-select" class="select-custom" onchange="onSelectVideoPreset(this.value)" style="width: auto; min-width: 210px;">
               <option value="jobs">Steve Jobs · Discurso Stanford (178 Frases)</option>
@@ -598,16 +599,8 @@
         <p id="listening-player-status" class="transcript-hint" role="status"></p>
         <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
           <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'video')">Praticar com o vídeo selecionado</button>
-          <span style="font-size: 12px; color: var(--muted);">Vídeos locais precisam ser selecionados novamente após recarregar; vídeos do YouTube salvos ficam permanentes.</span>
+          <span style="font-size: 12px; color: var(--muted);">Vídeos salvos do YouTube aparecem automaticamente na aba Meus Materiais.</span>
         </div>
-      </div>
-
-      <div class="surface-panel">
-        <div class="library-panel-head">
-          <h3 style="font-size: 14px;">Vídeos Salvos do YouTube</h3>
-          <button type="button" class="dictation-btn" onclick="loadLibraryVideos()">Atualizar</button>
-        </div>
-        <div id="library-videos-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
       </div>
     </div>
 

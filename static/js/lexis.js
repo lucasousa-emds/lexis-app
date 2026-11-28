@@ -2256,10 +2256,21 @@
       `).join("");
     }
 
+    function closeMediaDeckDetail() {
+      const sec = document.getElementById("media-result-section");
+      if (sec) sec.style.display = "none";
+    }
+
     function renderMediaDeckDetail(deck) {
       const sec = document.getElementById("media-result-section");
       if (!sec || !deck) return;
+      if (typeof switchLibraryTab === "function" && activeLibraryTab !== "catalog") {
+        switchLibraryTab("catalog", false);
+      }
       sec.style.display = "block";
+      requestAnimationFrame(() => {
+        try { sec.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (_) {}
+      });
       const st = deck.stats || {};
       const liveCov = (deck.live && deck.live.live_coverage_pct != null) ? deck.live.live_coverage_pct : (st.current_coverage_pct || 0);
       document.getElementById("media-res-badge").textContent = (deck.media_type || "MIDIA").toUpperCase();
@@ -4460,7 +4471,8 @@
         if (ytReady && ytPlayer && typeof ytPlayer.cueVideoById === 'function') ytPlayer.cueVideoById(item.videoId);
         else initYouTubePlayer();
         fetchYoutubeTranscript(item.videoId);
-        showToast(`Vídeo “${item.title}” salvo na Biblioteca e carregado.`);
+        switchLibraryTab('catalog');
+        showToast(`Vídeo “${item.title}” salvo em Meus Materiais.`);
       } catch (err) {
         showToast(err && err.message ? err.message : 'Não foi possível salvar o vídeo.', false);
       }
