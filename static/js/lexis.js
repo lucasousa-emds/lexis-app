@@ -2162,11 +2162,6 @@
           </div>`;
         }).join("");
 
-        if (!activeMediaDeck && mediaDecksCache.length && !silent) {
-          activeMediaDeck = mediaDecksCache[0];
-          renderMediaDeckDetail(activeMediaDeck);
-        }
-
         // Atualiza card de Obras dentro da aba Progresso (Analytics)
         const anaObras = document.getElementById("ana-media-obras");
         if (anaObras) {
@@ -2257,8 +2252,10 @@
     }
 
     function closeMediaDeckDetail() {
+      activeMediaDeck = null;
       const sec = document.getElementById("media-result-section");
       if (sec) sec.style.display = "none";
+      loadMediaDecksList(true);
     }
 
     function renderMediaDeckDetail(deck) {
