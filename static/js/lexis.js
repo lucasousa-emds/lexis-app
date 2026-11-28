@@ -2281,7 +2281,6 @@
       document.getElementById("media-kpi-expr").textContent = st.expressions_found || 0;
       const curveBox = document.getElementById("media-coverage-curve-box");
       if (curveBox) curveBox.innerHTML = renderMediaCoverageCurveSvg(deck.coverage_curve || []);
-      renderMediaPreviewList(deck);
     }
 
     function openMediaDeckInFocus(subdeckId) {
