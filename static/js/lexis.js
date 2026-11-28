@@ -4022,7 +4022,20 @@
       original: { name: 'Original', background: '#080b10' },
       graphite: { name: 'Grafite', background: '#111318' },
       amber: { name: 'Âmbar', background: '#141414' },
+      oled: { name: 'Noite OLED', background: '#000000' },
+      nord: { name: 'Nord', background: '#1b222c' },
+      midnight: { name: 'Violeta', background: '#0f0e17' },
+      sepia: { name: 'Sépia', background: '#f4efe6' },
       light: { name: 'Claro', background: '#f6f7f9' }
+    };
+
+    const LEXIS_FONTS = {
+      inter: { name: 'Inter' },
+      jakarta: { name: 'Plus Jakarta Sans' },
+      atkinson: { name: 'Atkinson Hyperlegible' },
+      literata: { name: 'Literata' },
+      'source-serif': { name: 'Source Serif 4' },
+      mono: { name: 'JetBrains Mono' }
     };
 
     function applyLexisTheme(theme, persist = true) {
@@ -4042,6 +4055,24 @@
       if (status) status.textContent = persist
         ? (saved ? `Tema ${LEXIS_THEMES[normalized].name} salvo.` : 'Tema aplicado. Não foi possível salvar neste navegador.')
         : '';
+    }
+
+    function applyLexisFont(font, persist = true) {
+      const normalized = Object.hasOwn(LEXIS_FONTS, font) ? font : 'inter';
+      document.documentElement.setAttribute('data-font', normalized);
+      let saved = true;
+      if (persist) {
+        try { localStorage.setItem('lexis_font', normalized); } catch (_) { saved = false; }
+      }
+      document.querySelectorAll('[data-font-option]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.fontOption === normalized));
+      });
+      const status = document.getElementById('theme-save-status');
+      if (status && persist) {
+        status.textContent = saved
+          ? `Fonte ${LEXIS_FONTS[normalized].name} salva.`
+          : 'Fonte aplicada. Não foi possível salvar neste navegador.';
+      }
     }
 
     function openAppearanceSettings() {
@@ -4509,6 +4540,9 @@
       let saved = 'original';
       try { saved = localStorage.getItem('lexis_theme') || saved; } catch (_) {}
       applyLexisTheme(saved, false);
+      let savedFont = 'inter';
+      try { savedFont = localStorage.getItem('lexis_font') || savedFont; } catch (_) {}
+      applyLexisFont(savedFont, false);
       let exMode = 'recognition';
       try { exMode = localStorage.getItem('lexis_video_exercise_mode') || exMode; } catch (_) {}
       switchVideoExerciseMode(exMode, false);
