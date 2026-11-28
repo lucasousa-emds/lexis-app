@@ -3205,6 +3205,10 @@ body {
 #view-module-library #yt-controls-wrap, #view-module-library #local-controls-wrap { min-width: 0 !important; }
 
 /* Preset palettes share the same layout and semantic status colors. */
+html[data-theme="obsidian"] .word-text {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
 html[data-theme="original"] {
   --bg: #080b10; --bg-dark: #080b10; --surface: #10151e; --bg-surface: #10151e;
   --card: #151b26; --bg-card: #151b26; --card-elevated: #1c2433; --bg-card-hover: #1c2433;

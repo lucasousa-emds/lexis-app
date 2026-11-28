@@ -4296,6 +4296,7 @@
     }
 
     const LEXIS_THEMES = {
+      obsidian: { name: 'Obsidian Mint', background: '#131719' },
       original: { name: 'Original', background: '#080b10' },
       graphite: { name: 'Grafite', background: '#111318' },
       amber: { name: 'Âmbar', background: '#141414' },
@@ -4315,13 +4316,16 @@
       mono: { name: 'JetBrains Mono' }
     };
 
-    function applyLexisTheme(theme, persist = true) {
+    function applyLexisTheme(theme, persist = true, pairedFont = null) {
       const candidate = theme === 'paper' ? 'light' : theme;
-      const normalized = Object.hasOwn(LEXIS_THEMES, candidate) ? candidate : 'original';
+      const normalized = Object.hasOwn(LEXIS_THEMES, candidate) ? candidate : 'obsidian';
       document.documentElement.setAttribute('data-theme', normalized);
       let saved = true;
       if (persist) {
         try { localStorage.setItem('lexis_theme', normalized); } catch (_) { saved = false; }
+      }
+      if (pairedFont) {
+        applyLexisFont(pairedFont, persist);
       }
       document.querySelectorAll('[data-theme-option]').forEach(button => {
         button.setAttribute('aria-pressed', String(button.dataset.themeOption === normalized));
@@ -4330,7 +4334,7 @@
       if (meta) meta.setAttribute('content', LEXIS_THEMES[normalized].background);
       const status = document.getElementById('theme-save-status');
       if (status) status.textContent = persist
-        ? (saved ? `Tema ${LEXIS_THEMES[normalized].name} salvo.` : 'Tema aplicado. Não foi possível salvar neste navegador.')
+        ? (saved ? `Tema ${LEXIS_THEMES[normalized].name}${pairedFont ? ' + fonte ' + LEXIS_FONTS[pairedFont].name : ''} salvo.` : 'Tema aplicado. Não foi possível salvar neste navegador.')
         : '';
     }
 
