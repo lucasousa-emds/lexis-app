@@ -399,126 +399,112 @@
        MODULO 2: HUB DE MIDIA (LIVROS/TEXTOS, VIDEO DITADO, ESCUTA E PODCAST)
        ======================================================================== -->
   <section id="view-module-library" class="module-view" style="display:none" aria-label="Biblioteca" tabindex="-1">
-    <h2>Biblioteca</h2>
-    <p class="transcript-hint">Adicione e organize seus materiais aqui. Para praticar, entre em Estudar.</p>
-    <details class="surface-panel" open><summary>Vídeos e treinos de Listening</summary>
-      <p class="transcript-hint">Vídeos locais, links personalizados e legendas importadas precisam ser selecionados novamente após recarregar.</p>
-        <div class="video-toolbar-row">
-          <div class="mode-pill-toggle">
-            <button type="button" id="btn-src-yt" class="dictation-btn active" onclick="switchVideoSource('youtube')" style="padding: 5px 10px; font-size: 11px;">YouTube / Treinos</button>
-            <button type="button" id="btn-src-local" class="dictation-btn" onclick="switchVideoSource('local')" style="padding: 5px 10px; font-size: 11px;">Vídeo Local (.mp4 + .srt)</button>
-          </div>
+    <div class="library-header">
+      <div>
+        <span class="listening-pill">BIBLIOTECA · ACERVO</span>
+        <h2>Biblioteca</h2>
+      </div>
+      <div class="mode-pill-toggle library-tabs" role="tablist" aria-label="Seções da Biblioteca">
+        <button type="button" role="tab" class="mode-pill-btn active" id="btn-lib-tab-catalog" aria-selected="true" onclick="switchLibraryTab('catalog')">Meus Materiais</button>
+        <button type="button" role="tab" class="mode-pill-btn" id="btn-lib-tab-books" aria-selected="false" onclick="switchLibraryTab('books')">Livros &amp; Textos</button>
+        <button type="button" role="tab" class="mode-pill-btn" id="btn-lib-tab-videos" aria-selected="false" onclick="switchLibraryTab('videos')">Vídeos</button>
+        <button type="button" role="tab" class="mode-pill-btn" id="btn-lib-tab-audio" aria-selected="false" onclick="switchLibraryTab('audio')">Áudios</button>
+      </div>
+    </div>
+    <p class="transcript-hint" id="library-tab-desc" style="margin-bottom: 16px; text-align: left;">Acesse seus materiais salvos em 1 clique ou use as abas acima para importar livros, vídeos e áudios.</p>
 
-          <div id="yt-controls-wrap" style="display: flex; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
-            <input type="text" id="yt-url-input" class="select-custom" placeholder="Cole o link do YouTube (https://www.youtube.com/watch?v=...)" style="flex: 1; min-width: 190px;">
-            <select id="video-preset-select" class="select-custom" onchange="onSelectVideoPreset(this.value)" style="width: auto; min-width: 210px;">
-              <option value="jobs">Steve Jobs · Discurso Stanford (178 Frases)</option>
-              <option value="altman" disabled>Sam Altman · Pendente de validação</option>
-              <option value="friends" disabled>Friends · Pendente de validação</option>
-            </select>
-            <button type="button" class="dictation-btn primary" onclick="loadVideoFromInput()">Carregar</button>
-            <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
-              <input type="file" accept=".srt,.vtt" onchange="onYoutubeSrtSelected(event)">
-            </label>
+    <!-- ABA 1: MEUS MATERIAIS (CATALOGO UNIFICADO) -->
+    <div id="lib-panel-catalog" class="library-panel">
+      <div class="library-catalog-grid">
+        <div class="surface-panel">
+          <div class="library-panel-head">
+            <div>
+              <h3 style="font-size: 14px;">Livros e Textos Minerados</h3>
+              <span id="media-library-count" style="font-size: 11px; color: var(--muted);">0 obras</span>
+            </div>
+            <button type="button" class="dictation-btn" onclick="switchLibraryTab('books')">+ Adicionar livro</button>
           </div>
-
-          <div id="local-controls-wrap" style="display: none; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
-            <label class="dictation-btn file-picker">1. Escolher Vídeo (.mp4, .webm)
-              <input type="file" id="local-video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/*" onchange="onLocalVideoSelected(event)">
-            </label>
-            <label class="dictation-btn file-picker">2. Escolher Legenda (.srt, .vtt)
-              <input type="file" id="local-srt-input" accept=".srt,.vtt,text/plain" onchange="onLocalSrtSelected(event)">
-            </label>
-            <span id="local-file-status" style="font-size: 11px; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Nenhum arquivo local selecionado</span>
+          <div id="media-decks-list" style="display: flex; flex-direction: column; gap: 10px;">
+            <div style="font-size: 12px; color: var(--muted); padding: 14px; border: 1px dashed var(--line); border-radius: 10px; text-align: center;">
+              Nenhuma mídia minerada ainda. Clique em “+ Adicionar livro” para enviar um .epub ou colar um texto.
+            </div>
           </div>
         </div>
 
-        <p id="listening-player-status" class="transcript-hint" role="status"></p>
-      <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'video')">Praticar com o vídeo selecionado</button>
-    </details>
-    <details class="surface-panel"><summary>Áudio para escuta às cegas</summary>
-          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
-            <label class="dictation-btn file-picker">Escolher audio ou video
-              <input id="listening-audio-file" type="file" accept="audio/*,video/*" onchange="onListeningAudioSelected(event)">
-            </label>
-            <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
-              <input type="file" accept=".srt,.vtt" onchange="onListeningCaptionsSelected(event)">
-            </label>
+        <div class="surface-panel">
+          <div class="library-panel-head">
+            <div>
+              <h3 style="font-size: 14px;">Vídeos Salvos (YouTube)</h3>
+              <span id="library-videos-count" style="font-size: 11px; color: var(--muted);">0 vídeos</span>
+            </div>
+            <button type="button" class="dictation-btn" onclick="switchLibraryTab('videos')">+ Adicionar vídeo</button>
           </div>
-      <p class="transcript-hint">Arquivos locais precisam ser selecionados novamente após recarregar a página.</p>
-          <p class="transcript-hint" id="listening-file-status" role="status">Selecione um arquivo. Seus arquivos ficam neste navegador.</p>
-      <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'audio')">Praticar com o áudio selecionado</button>
-    </details>
-      <!-- SUBMODO 0: LIVROS E TEXTOS (MEDIA MINER 95%) -->
+          <div id="library-videos-catalog" style="display: flex; flex-direction: column; gap: 10px;">
+            <div style="font-size: 12px; color: var(--muted); padding: 14px; border: 1px dashed var(--line); border-radius: 10px; text-align: center;">
+              Nenhum vídeo salvo ainda. Adicione um link do YouTube na aba Vídeos para abrir em 1 clique no Listening.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ABA 2: LIVROS E TEXTOS (MEDIA MINER 95%) -->
+    <div id="lib-panel-books" class="library-panel" hidden>
       <div id="submode-books-container">
-        <div class="media-miner-grid">
-          <div class="surface-panel">
-            <h3 style="font-size: 14px; margin-bottom: 12px;">Adicionar livro ou texto</h3>
+        <div class="surface-panel">
+          <h3 style="font-size: 14px; margin-bottom: 12px;">Adicionar livro ou texto</h3>
 
-            <div class="media-form-row">
-              <div style="flex: 2; min-width: 180px;">
-                <label class="media-field-label" for="media-title-input">Título da Obra</label>
-                <input type="text" id="media-title-input" class="input-search" style="width: 100%;" placeholder="Ex: Harry Potter / Shadow Slave">
-              </div>
-              <div style="flex: 1; min-width: 140px;">
-                <label class="media-field-label" for="media-type-select">Tipo</label>
-                <select id="media-type-select" class="select-custom" style="width: 100%;">
-                  <option value="book">Livro / EPUB</option>
-                  <option value="subtitle">Série / Filme (.srt/.vtt)</option>
-                  <option value="article">Artigo / Texto</option>
-                </select>
-              </div>
-              <div style="width: 175px;">
-                <label class="media-field-label" for="media-max-words">Limite Deck</label>
-                <select id="media-max-words" class="select-custom" style="width: 100%;">
-                  <option value="auto95" selected>Auto · Meta 95%</option>
-                  <option value="40">40 termos (Sprint)</option>
-                  <option value="80">80 termos (Capítulo)</option>
-                  <option value="180">180 termos</option>
-                  <option value="400">400 termos (Bloco)</option>
-                  <option value="800">800 termos (Livro)</option>
-                  <option value="all">Todos (até 1.500)</option>
-                </select>
-              </div>
+          <div class="media-form-row">
+            <div style="flex: 2; min-width: 180px;">
+              <label class="media-field-label" for="media-title-input">Título da Obra</label>
+              <input type="text" id="media-title-input" class="input-search" style="width: 100%;" placeholder="Ex: Harry Potter / Shadow Slave">
             </div>
-
-            <div class="media-upload-bar">
-              <label class="dictation-btn file-picker" style="color: var(--cyan);">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <span>Carregar .epub, .srt, .vtt ou .txt</span>
-                <input type="file" id="media-file-input" accept=".epub,.srt,.vtt,.txt,.md" onchange="onMediaFileSelected(event)">
-              </label>
-              <span id="media-file-label" style="font-size: 12px; color: var(--muted);">Nenhum arquivo selecionado</span>
-            </div>
-
-            <div id="media-chapter-wrap" style="display: none; margin-bottom: 12px;">
-              <label class="media-field-label" for="media-chapter-select">Capítulo Detectado</label>
-              <select id="media-chapter-select" class="select-custom" style="width: 100%;">
-                <option value="all">Obra Completa</option>
+            <div style="flex: 1; min-width: 140px;">
+              <label class="media-field-label" for="media-type-select">Tipo</label>
+              <select id="media-type-select" class="select-custom" style="width: 100%;">
+                <option value="book">Livro / EPUB</option>
+                <option value="subtitle">Série / Filme (.srt/.vtt)</option>
+                <option value="article">Artigo / Texto</option>
               </select>
             </div>
-
-            <div style="margin-bottom: 12px;">
-              <label class="media-field-label" for="media-text-input">Ou cole o texto / trecho em inglês diretamente</label>
-              <textarea id="media-text-input" class="media-textarea" rows="5" placeholder="Cole aqui um capítulo de livro, roteiro, artigo ou legenda em inglês..."></textarea>
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-              <span id="media-mine-status" style="font-size: 12px; color: var(--muted);">Análise 100% local cruzada com MWLD, Phrasal Verbs e Idioms (nomes próprios filtrados automaticamente).</span>
-              <button type="button" id="btn-mine-media" class="btn-batch-action btn-batch-save" onclick="runMediaMine()">Analisar e Gerar Deck</button>
+            <div style="width: 175px;">
+              <label class="media-field-label" for="media-max-words">Limite Deck</label>
+              <select id="media-max-words" class="select-custom" style="width: 100%;">
+                <option value="auto95" selected>Auto · Meta 95%</option>
+                <option value="40">40 termos (Sprint)</option>
+                <option value="80">80 termos (Capítulo)</option>
+                <option value="180">180 termos</option>
+                <option value="400">400 termos (Bloco)</option>
+                <option value="800">800 termos (Livro)</option>
+                <option value="all">Todos (até 1.500)</option>
+              </select>
             </div>
           </div>
 
-          <div class="surface-panel">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-              <h3 style="font-size: 14px;">Minha Biblioteca de Mídias</h3>
-              <span id="media-library-count" style="font-size: 11px; color: var(--muted);">0 obras</span>
-            </div>
-            <div id="media-decks-list" style="display: flex; flex-direction: column; gap: 10px;">
-              <div style="font-size: 12px; color: var(--muted); padding: 14px; border: 1px dashed var(--line); border-radius: 10px; text-align: center;">
-                Nenhuma mídia minerada ainda. Envie um livro (.epub) ou cole um trecho ao lado.
-              </div>
-            </div>
+          <div class="media-upload-bar">
+            <label class="dictation-btn file-picker" style="color: var(--cyan);">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span>Carregar .epub, .srt, .vtt ou .txt</span>
+              <input type="file" id="media-file-input" accept=".epub,.srt,.vtt,.txt,.md" onchange="onMediaFileSelected(event)">
+            </label>
+            <span id="media-file-label" style="font-size: 12px; color: var(--muted);">Nenhum arquivo selecionado</span>
+          </div>
+
+          <div id="media-chapter-wrap" style="display: none; margin-bottom: 12px;">
+            <label class="media-field-label" for="media-chapter-select">Capítulo Detectado</label>
+            <select id="media-chapter-select" class="select-custom" style="width: 100%;">
+              <option value="all">Obra Completa</option>
+            </select>
+          </div>
+
+          <div style="margin-bottom: 12px;">
+            <label class="media-field-label" for="media-text-input">Ou cole o texto / trecho em inglês diretamente</label>
+            <textarea id="media-text-input" class="media-textarea" rows="5" placeholder="Cole aqui um capítulo de livro, roteiro, artigo ou legenda em inglês..."></textarea>
+          </div>
+
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span id="media-mine-status" style="font-size: 12px; color: var(--muted);">Análise 100% local cruzada com MWLD, Phrasal Verbs e Idioms (nomes próprios filtrados automaticamente).</span>
+            <button type="button" id="btn-mine-media" class="btn-batch-action btn-batch-save" onclick="runMediaMine()">Analisar e Gerar Deck</button>
           </div>
         </div>
 
@@ -553,7 +539,7 @@
                 <div id="media-kpi-decksize" class="kpi-card-sub">0 termos no deck</div>
               </div>
               <div class="kpi-card">
-                <div class="kpi-card-label">Expressões & Chunks</div>
+                <div class="kpi-card-label">Expressões &amp; Chunks</div>
                 <div id="media-kpi-expr" class="kpi-card-val" style="color: var(--purple);">0</div>
                 <div class="kpi-card-sub">phrasal verbs, idioms, collocations</div>
               </div>
@@ -571,7 +557,79 @@
           </div>
         </div>
       </div>
+    </div>
 
+    <!-- ABA 3: VIDEOS (YOUTUBE SALVO + VIDEO LOCAL) -->
+    <div id="lib-panel-videos" class="library-panel" hidden>
+      <div class="surface-panel" style="margin-bottom: 16px;">
+        <h3 style="font-size: 14px; margin-bottom: 10px;">Vídeos para Listening</h3>
+        <div class="video-toolbar-row">
+          <div class="mode-pill-toggle">
+            <button type="button" id="btn-src-yt" class="dictation-btn active" onclick="switchVideoSource('youtube')" style="padding: 5px 10px; font-size: 11px;">YouTube / Treinos</button>
+            <button type="button" id="btn-src-local" class="dictation-btn" onclick="switchVideoSource('local')" style="padding: 5px 10px; font-size: 11px;">Vídeo Local (.mp4 + .srt)</button>
+          </div>
+
+          <div id="yt-controls-wrap" style="display: flex; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
+            <input type="text" id="yt-title-input" class="select-custom" placeholder="Título opcional (ex: Podcast Lex Fridman)" style="flex: 0 1 210px; min-width: 170px;">
+            <input type="text" id="yt-url-input" class="select-custom" placeholder="Cole o link do YouTube (https://www.youtube.com/watch?v=...)" style="flex: 1; min-width: 210px;">
+            <button type="button" class="dictation-btn primary" onclick="saveAndLoadYoutubeVideo()">Salvar e Carregar</button>
+            <button type="button" class="dictation-btn" onclick="loadVideoFromInput()">Só Carregar</button>
+            <select id="video-preset-select" class="select-custom" onchange="onSelectVideoPreset(this.value)" style="width: auto; min-width: 210px;">
+              <option value="jobs">Steve Jobs · Discurso Stanford (178 Frases)</option>
+              <option value="altman" disabled>Sam Altman · Pendente de validação</option>
+              <option value="friends" disabled>Friends · Pendente de validação</option>
+            </select>
+            <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
+              <input type="file" accept=".srt,.vtt" onchange="onYoutubeSrtSelected(event)">
+            </label>
+          </div>
+
+          <div id="local-controls-wrap" style="display: none; flex: 1; gap: 8px; align-items: center; min-width: 260px; flex-wrap: wrap;">
+            <label class="dictation-btn file-picker">1. Escolher Vídeo (.mp4, .webm)
+              <input type="file" id="local-video-input" accept="video/mp4,video/webm,video/ogg,video/quicktime,video/*" onchange="onLocalVideoSelected(event)">
+            </label>
+            <label class="dictation-btn file-picker">2. Escolher Legenda (.srt, .vtt)
+              <input type="file" id="local-srt-input" accept=".srt,.vtt,text/plain" onchange="onLocalSrtSelected(event)">
+            </label>
+            <span id="local-file-status" style="font-size: 11px; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Nenhum arquivo local selecionado</span>
+          </div>
+        </div>
+
+        <p id="listening-player-status" class="transcript-hint" role="status"></p>
+        <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+          <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'video')">Praticar com o vídeo selecionado</button>
+          <span style="font-size: 12px; color: var(--muted);">Vídeos locais precisam ser selecionados novamente após recarregar; vídeos do YouTube salvos ficam permanentes.</span>
+        </div>
+      </div>
+
+      <div class="surface-panel">
+        <div class="library-panel-head">
+          <h3 style="font-size: 14px;">Vídeos Salvos do YouTube</h3>
+          <button type="button" class="dictation-btn" onclick="loadLibraryVideos()">Atualizar</button>
+        </div>
+        <div id="library-videos-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+      </div>
+    </div>
+
+    <!-- ABA 4: AUDIOS (ESCUTA AS CEGAS) -->
+    <div id="lib-panel-audio" class="library-panel" hidden>
+      <div class="surface-panel">
+        <h3 style="font-size: 14px; margin-bottom: 10px;">Áudio Local para Escuta às Cegas</h3>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+          <label class="dictation-btn file-picker">Escolher áudio ou vídeo
+            <input id="listening-audio-file" type="file" accept="audio/*,video/*" onchange="onListeningAudioSelected(event)">
+          </label>
+          <label class="dictation-btn file-picker">Importar legenda (.srt/.vtt)
+            <input type="file" accept=".srt,.vtt" onchange="onListeningCaptionsSelected(event)">
+          </label>
+        </div>
+        <p class="transcript-hint">Arquivos locais precisam ser selecionados novamente após recarregar a página.</p>
+        <p class="transcript-hint" id="listening-file-status" role="status">Selecione um arquivo. Seus arquivos ficam neste navegador.</p>
+        <div style="margin-top: 12px;">
+          <button type="button" class="dictation-btn primary" onclick="switchStudyMode('listening', 'audio')">Praticar com o áudio selecionado</button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section id="view-module-listening" class="module-view" style="display:none;" aria-label="Prática de Listening">

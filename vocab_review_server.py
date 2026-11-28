@@ -42,6 +42,8 @@ SEED_MAP_FILE = os.path.join(WORKSPACE_DIR, "knowledge_map_english.json")
 MAP_FILE = os.path.join(PERSISTENT_DATA_DIR, "knowledge_map_english.json") if PERSISTENT_DATA_DIR else SEED_MAP_FILE
 LISTENING_QUEUE_FILE = os.path.join(PERSISTENT_DATA_DIR, "listening_queue.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "listening_queue.json")
 LISTENING_QUEUE_LOCK = threading.RLock()
+LIBRARY_VIDEOS_FILE = os.path.join(PERSISTENT_DATA_DIR, "library_videos.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_videos.json")
+LIBRARY_VIDEOS_LOCK = threading.RLock()
 MEDIA_DECKS_DIR = os.path.join(PERSISTENT_DATA_DIR, "media_decks") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "media_decks")
 MWLD_FILE = os.path.join(WORKSPACE_DIR, "mwld_source", "notes.csv")
 TRANS_CACHE_FILE = os.path.join(WORKSPACE_DIR, "mwld_source", "translations_cache.json")
@@ -236,6 +238,102 @@ def update_listening_queue_status(data):
         items[idx]["updatedAt"] = now
         save_listening_queue(items)
         return {"item": items[idx]}, None
+
+
+def extract_youtube_video_id(raw_value):
+    val = (raw_value or "").strip()
+    if re.fullmatch(r"[\w-]{11}", val):
+        return val
+    try:
+        parsed = urllib.parse.urlparse(val)
+        host = (parsed.hostname or "").lower()
+        if host in ("youtu.be", "www.youtu.be"):
+            cand = parsed.path.lstrip("/").split("/")[0]
+            if re.fullmatch(r"[\w-]{11}", cand):
+                return cand
+        if host in ("youtube.com", "www.youtube.com", "m.youtube.com", "www.youtube-nocookie.com"):
+            qs = urllib.parse.parse_qs(parsed.query)
+            if "v" in qs and re.fullmatch(r"[\w-]{11}", qs["v"][0]):
+                return qs["v"][0]
+            m = re.match(r"^/(?:embed|shorts|live)/([\w-]{11})", parsed.path)
+            if m:
+                return m.group(1)
+    except Exception:
+        pass
+    return ""
+
+
+def load_library_videos():
+    with LIBRARY_VIDEOS_LOCK:
+        if not os.path.exists(LIBRARY_VIDEOS_FILE):
+            return []
+        try:
+            with open(LIBRARY_VIDEOS_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+                return raw["items"]
+            if isinstance(raw, list):
+                return raw
+            return []
+        except Exception:
+            return []
+
+
+def save_library_videos(items):
+    with LIBRARY_VIDEOS_LOCK:
+        parent = os.path.dirname(os.path.abspath(LIBRARY_VIDEOS_FILE))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tmp_path = LIBRARY_VIDEOS_FILE + ".tmp"
+        payload = {"version": 1, "updatedAt": _now_iso(), "items": items}
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, LIBRARY_VIDEOS_FILE)
+
+
+def upsert_library_video(data):
+    raw_id = data.get("videoId") or data.get("url") or ""
+    video_id = extract_youtube_video_id(raw_id)
+    if not video_id:
+        return None, "URL ou ID do YouTube invalido."
+    title = (data.get("title") or "").strip() or f"Vídeo YouTube ({video_id})"
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    now = _now_iso()
+    with LIBRARY_VIDEOS_LOCK:
+        items = load_library_videos()
+        existing = next((it for it in items if it.get("videoId") == video_id), None)
+        if existing is not None:
+            if (data.get("title") or "").strip():
+                existing["title"] = title
+            existing["url"] = url
+            existing["updatedAt"] = now
+            target = existing
+        else:
+            target = {
+                "id": "yt_" + video_id,
+                "videoId": video_id,
+                "title": title,
+                "url": url,
+                "createdAt": now,
+                "updatedAt": now,
+            }
+            items.insert(0, target)
+        save_library_videos(items)
+        return target, None
+
+
+def delete_library_video(video_id):
+    vid = extract_youtube_video_id(video_id) or (video_id or "").strip()
+    if not vid:
+        return False
+    with LIBRARY_VIDEOS_LOCK:
+        items = load_library_videos()
+        before = len(items)
+        items = [it for it in items if it.get("videoId") != vid and it.get("id") != vid]
+        if len(items) == before:
+            return False
+        save_library_videos(items)
+        return True
 
 def get_typesafe_key():
     key = os.environ.get("TYPESAFE_API_KEY", "")
@@ -2025,6 +2123,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.handle_api_youtube_transcript(query)
         elif path == "/api/listening-queue":
             self.handle_api_listening_queue_get()
+        elif path == "/api/library/videos":
+            self.handle_api_library_videos_get()
         elif path.startswith("/static/"):
             self.serve_static(path)
         elif path.startswith("/media/"):
@@ -2088,6 +2188,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.handle_api_listening_queue_attempt(data)
         elif path == "/api/listening-queue/status":
             self.handle_api_listening_queue_status(data)
+        elif path == "/api/library/videos/save":
+            self.handle_api_library_videos_save(data)
+        elif path == "/api/library/videos/delete":
+            self.handle_api_library_videos_delete(data)
         else:
             self.send_response(404)
             self.end_headers()
@@ -3823,6 +3927,25 @@ class RequestHandler(BaseHTTPRequestHandler):
             "activeCount": active_count,
             "masteredCount": mastered_count,
         })
+
+    def handle_api_library_videos_get(self):
+        items = load_library_videos()
+        self.send_json({"success": True, "items": items})
+
+    def handle_api_library_videos_save(self, data):
+        item, err = upsert_library_video(data if isinstance(data, dict) else {})
+        if err:
+            self.send_json({"success": False, "error": err}, 400)
+            return
+        self.send_json({"success": True, "item": item, "items": load_library_videos()})
+
+    def handle_api_library_videos_delete(self, data):
+        vid = (data.get("videoId") or data.get("id") or "").strip() if isinstance(data, dict) else ""
+        if not vid:
+            self.send_json({"success": False, "error": "videoId obrigatorio"}, 400)
+            return
+        removed = delete_library_video(vid)
+        self.send_json({"success": True, "removed": removed, "items": load_library_videos()})
 
     def handle_api_enrich_gaps(self, data):
         vocab_map = KNOWLEDGE_MAP.get("mapa_vocabulario", {})
