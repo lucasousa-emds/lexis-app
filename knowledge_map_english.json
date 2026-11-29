@@ -30507,14 +30507,439 @@
       ],
       "collocations": [],
       "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "advice": {
+      "termo": "advice",
+      "status_geral": "desconhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "advice_02k_9923",
+          "pos": "noun",
+          "definicao": "an opinion or suggestion about what someone should do",
+          "definicao_pt": "uma opinião ou sugestão sobre o que alguém deveria fazer",
+          "status": "desconhecido",
+          "frase_exemplo": "My <i>advice</i> is to sell your old car and get a new one.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "okay": {
+      "termo": "okay",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "okay_02k_9924",
+          "pos": "adverb",
+          "definicao": "used to ask for or express agreement, approval, or understanding",
+          "definicao_pt": "usado para pedir ou expressar acordo, aprovação ou compreensão",
+          "status": "conhecido",
+          "frase_exemplo": "“I'm going to stay here, <i>OK</i>?” “Yes, that's fine.”",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "organize": {
+      "termo": "organize",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "organize_02k_9927",
+          "pos": "verb",
+          "definicao": "to arrange and plan (an event or activity)",
+          "definicao_pt": "organizar e planejar (um evento ou atividade)",
+          "status": "conhecido",
+          "frase_exemplo": "They hired a professional to help <i>organize</i> their wedding.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "photograph": {
+      "termo": "photograph",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "photograph_02k_9931",
+          "pos": "noun",
+          "definicao": "a picture made by a camera",
+          "definicao_pt": "uma foto feita por uma câmera",
+          "status": "conhecido",
+          "frase_exemplo": "The man's <i>photograph</i> was on the front page of the paper. = A <i>photograph</i> of the man was on the front page of the paper.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "empty": {
+      "termo": "empty",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "empty_02k_9932",
+          "pos": "adjective",
+          "definicao": "containing nothing",
+          "definicao_pt": "não contendo nada",
+          "status": "conhecido",
+          "frase_exemplo": "The box was <i>empty</i>.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "regional": {
+      "termo": "regional",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "regional_02k_9937",
+          "pos": "adjective",
+          "definicao": "[adjective] [inherits meaning from the noun sense]<br>a part of a country, of the world, etc., that is different or separate from other parts in some way",
+          "definicao_pt": "[adjetivo] [herda o significado do sentido do substantivo]<br>uma parte de um país, do mundo, etc., que é diferente ou separada de outras partes de alguma forma",
+          "status": "conhecido",
+          "frase_exemplo": "He spoke with a <i>regional</i> accent. [=an accent that occurs in a particular region]",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "trail": {
+      "termo": "trail",
+      "status_geral": "desconhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "trail_02k_9938",
+          "pos": "noun",
+          "definicao": "a path through a forest, field, etc.",
+          "definicao_pt": "um caminho através de uma floresta, campo, etc.",
+          "status": "desconhecido",
+          "frase_exemplo": "Stay on the <i>trail</i> if we get separated.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "code": {
+      "termo": "code",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "code_02k_9942",
+          "pos": "noun",
+          "definicao": "a set of laws or regulations",
+          "definicao_pt": "um conjunto de leis ou regulamentos",
+          "status": "conhecido",
+          "frase_exemplo": "the state's criminal <i>code</i>",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "somehow": {
+      "termo": "somehow",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "somehow_02k_9947",
+          "pos": "adverb",
+          "definicao": "in a way that is not known or certain",
+          "definicao_pt": "de uma forma que não é conhecida ou certa",
+          "status": "conhecido",
+          "frase_exemplo": "<i>Somehow</i> (or other/another) we got lost.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "jury": {
+      "termo": "jury",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "jury_02k_9948",
+          "pos": "noun",
+          "definicao": "a group of people who are members of the public and are chosen to make a decision in a legal case",
+          "definicao_pt": "um grupo de pessoas que são membros do público e são escolhidas para tomar uma decisão em um caso legal",
+          "status": "conhecido",
+          "frase_exemplo": "The <i>jury</i> failed to reach a verdict.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "iraqi": {
+      "termo": "Iraqi",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "Iraqi_02k_9950",
+          "pos": "adjective or noun",
+          "definicao": "adjective or noun form of Iraq",
+          "definicao_pt": "forma adjetiva ou substantiva do Iraque",
+          "status": "conhecido",
+          "frase_exemplo": "",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "breast": {
+      "termo": "breast",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "breast_02k_9951",
+          "pos": "noun",
+          "definicao": "[often used before another noun] [see picture at human]<br>either one of the two soft parts on a woman's chest that produce milk when she has a baby",
+          "definicao_pt": "[frequentemente usado antes de outro substantivo] [ver imagem em humano]<br>qualquer uma das duas partes moles do peito de uma mulher que produz leite quando ela tem um bebê",
+          "status": "conhecido",
+          "frase_exemplo": "<i>breast</i> cancer",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "acknowledge": {
+      "termo": "acknowledge",
+      "status_geral": "desconhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "acknowledge_02k_9958",
+          "pos": "verb",
+          "definicao": "to say that you accept or do not deny the truth or existence of (something) admit",
+          "definicao_pt": "dizer que você aceita ou não nega a verdade ou existência de (algo) admitir",
+          "status": "desconhecido",
+          "frase_exemplo": "They <i>acknowledged</i> that the decision was a mistake.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "theme": {
+      "termo": "theme",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "theme_02k_9963",
+          "pos": "noun",
+          "definicao": "the main subject that is being discussed or described in a piece of writing, a movie, etc.",
+          "definicao_pt": "o assunto principal que está sendo discutido ou descrito em um texto, um filme, etc.",
+          "status": "conhecido",
+          "frase_exemplo": "The quest for power is the underlying <i>theme</i> of the film.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "storm": {
+      "termo": "storm",
+      "status_geral": "duvida",
+      "acepcoes": [
+        {
+          "sentido_id": "storm_02k_9969",
+          "pos": "noun",
+          "definicao": "an occurrence of bad weather in which there is a lot of rain, snow, etc., and often strong winds",
+          "definicao_pt": "uma ocorrência de mau tempo em que há muita chuva, neve, etc., e muitas vezes ventos fortes",
+          "status": "duvida",
+          "frase_exemplo": "The sky got dark and it looked like a <i>storm</i> was coming.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "union": {
+      "termo": "union",
+      "status_geral": "desconhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "union_02k_9975",
+          "pos": "noun",
+          "definicao": "an organization of workers formed to protect the rights and interests of its members",
+          "definicao_pt": "uma organização de trabalhadores formada para proteger os direitos e interesses dos seus membros",
+          "status": "desconhecido",
+          "frase_exemplo": "She joined the teachers' <i>union</i>.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "desk": {
+      "termo": "desk",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "desk_02k_9983",
+          "pos": "noun",
+          "definicao": "[People often sit at desks when they are writing or using a computer.] [often used before another noun] [see picture at office]<br>a piece of furniture that is like a table and often has drawers",
+          "definicao_pt": "[As pessoas costumam sentar-se em mesas quando estão escrevendo ou usando um computador.] [frequentemente usado antes de outro substantivo] [ver foto no escritório]<br>uma peça de mobília que é como uma mesa e geralmente tem gavetas",
+          "status": "conhecido",
+          "frase_exemplo": "a cluttered <i>desk</i>",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "thanks": {
+      "termo": "thanks",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "thanks_02k_9990",
+          "pos": "noun",
+          "definicao": "a good feeling that you have towards someone who has helped you, given something to you, etc.",
+          "definicao_pt": "um sentimento bom que você tem por alguém que o ajudou, deu algo a você, etc.",
+          "status": "conhecido",
+          "frase_exemplo": "I brought you a gift as a way of showing my <i>thanks</i> for all you've done.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "fruit": {
+      "termo": "fruit",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "fruit_02k_9994",
+          "pos": "noun",
+          "definicao": "[often used before another noun]<br>a usually sweet food (such as a blueberry, orange, or apple) that grows on a tree or bush",
+          "definicao_pt": "[frequentemente usado antes de outro substantivo]<br>um alimento geralmente doce (como mirtilo, laranja ou maçã) que cresce em uma árvore ou arbusto",
+          "status": "conhecido",
+          "frase_exemplo": "apples, oranges, and other <i>fruits</i>",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "expensive": {
+      "termo": "expensive",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "expensive_02k_10002",
+          "pos": "adjective",
+          "definicao": "costing a lot of money",
+          "definicao_pt": "custando muito dinheiro",
+          "status": "conhecido",
+          "frase_exemplo": "an <i>expensive</i> hobby",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "yellow": {
+      "termo": "yellow",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "yellow_02k_10003",
+          "pos": "adjective",
+          "definicao": "having the color of the sun or of ripe lemons",
+          "definicao_pt": "tendo a cor do sol ou de limões maduros",
+          "status": "conhecido",
+          "frase_exemplo": "a <i>yellow</i> car",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "conclusion": {
+      "termo": "conclusion",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "conclusion_02k_10006",
+          "pos": "noun",
+          "definicao": "[To <b>jump/leap to conclusions</b> is to make judgments too quickly before knowing all the facts.]<br>a final decision or judgment an opinion or decision that is formed after a period of thought or research",
+          "definicao_pt": "[<b>tirar conclusões precipitadas</b> é fazer julgamentos muito rápido antes de conhecer todos os fatos.]<br>uma decisão ou julgamento final uma opinião ou decisão que é formada após um período de reflexão ou pesquisa",
+          "status": "conhecido",
+          "frase_exemplo": "What is your <i>conclusion</i>? [=what do you conclude?]",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "prime": {
+      "termo": "prime",
+      "status_geral": "desconhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "prime_02k_10009",
+          "pos": "adjective",
+          "definicao": "most important primary",
+          "definicao_pt": "primário mais importante",
+          "status": "desconhecido",
+          "frase_exemplo": "our <i>prime</i> responsibility",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "shadow": {
+      "termo": "shadow",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "shadow_02k_10013",
+          "pos": "noun",
+          "definicao": "[often used figuratively]<br>a dark shape that appears on a surface when someone or something moves between the surface and a source of light",
+          "definicao_pt": "[frequentemente usado figurativamente]<br>uma forma escura que aparece em uma superfície quando alguém ou algo se move entre a superfície e uma fonte de luz",
+          "status": "conhecido",
+          "frase_exemplo": "The tree cast/threw a long <i>shadow</i> across the lawn.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
+    },
+    "struggle": {
+      "termo": "struggle",
+      "status_geral": "conhecido",
+      "acepcoes": [
+        {
+          "sentido_id": "struggle_02k_10019",
+          "pos": "verb",
+          "definicao": "[often followed by <i>to</i> + <i>verb</i>]<br>to try very hard to do, achieve, or deal with something that is difficult or that causes problems",
+          "definicao_pt": "[frequentemente seguido por <i>to</i> + <i>verbo</i>]<br>tentar muito fazer, alcançar ou lidar com algo que é difícil ou que causa problemas",
+          "status": "conhecido",
+          "frase_exemplo": "He has been <i>struggling</i> with the problem of how to keep good workers from leaving.",
+          "confirmado_em": "2026-11-28T15:37:15.357033"
+        }
+      ],
+      "collocations": [],
+      "observacoes": "Classificado via Web Reviewer (Lote)"
     }
   },
   "estatisticas": {
-    "total_termos": 1635,
-    "acepcoes_conhecidas": 1280,
+    "total_termos": 1660,
+    "acepcoes_conhecidas": 1299,
     "acepcoes_em_estudo": 48,
-    "acepcoes_desconhecidas": 261,
-    "acepcoes_duvida": 107
+    "acepcoes_desconhecidas": 266,
+    "acepcoes_duvida": 108
   },
-  "ultima_atualizacao": "2026-11-27T10:52:51.878360"
+  "ultima_atualizacao": "2026-11-29T02:09:38.278715"
 }
