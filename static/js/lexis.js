@@ -295,24 +295,10 @@
     function formatPortugueseSentence(ptSentence, enWord, defPt) {
       if (!ptSentence) return "";
       const wLower = (enWord || "").toLowerCase().trim();
-      
-      // 1. Se já contém <b> ou <i> da tradução com tag preservada
-      if (/<[bi]>[^<]+<\/[bi]>/i.test(ptSentence)) {
-        let cleaned = ptSentence;
 
-        // Separar pronomes oblíquos da tag (ex: <b>me ajudaria</b> -> me <b>ajudaria</b>)
-        if (!['me', 'him', 'her', 'us', 'them', 'it', 'you'].includes(wLower)) {
-          cleaned = cleaned.replace(/<([bi])>(me|te|se|nos|vos|lhe|lhes|o|a|os|as)\s+([^<]+)<\/\1>/gi, '$2 <$1>$3</$1>');
-        }
-
-        // Separar artigos/preposições da tag (ex: <b>um carro</b> -> um <b>carro</b>)
-        if (!['a', 'an', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'by'].includes(wLower)) {
-          cleaned = cleaned.replace(/<([bi])>(o|a|os|as|um|uma|uns|umas|de|do|da|dos|das|em|no|na|nos|nas|ao|à|aos|às|por|pelo|pela|pelos|pelas)\s+([^<]+)<\/\1>/gi, '$2 <$1>$3</$1>');
-        }
-
-        return cleaned.replace(/<[bi]>([^<]+)<\/[bi]>/gi, '<span class="highlight-target">$1</span>');
-      }
-
+      // Google Translate frequentemente desloca tags <b>/<i> quando a ordem sintática
+      // inverte entre inglês e português (ex.: "meat <b>sauce</b>" -> "molho de <b>carne</b>").
+      // Sempre removemos tags de tradução automática para nunca destacar a palavra errada.
       const clean = ptSentence.replace(/<[^>]+>/g, '');
       if (!enWord) return clean;
 
