@@ -292,13 +292,77 @@
     }
 
     // Formatar e Destacar a Palavra Traduzida em Português
-    function formatPortugueseSentence(ptSentence, enWord, defPt) {
+    function _normWordPt(str) {
+      return String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/ph/g, 'f')
+        .replace(/[^a-z]/g, '');
+    }
+
+    function _isLikelyCognate(enWord, ptWord) {
+      const a = _normWordPt(enWord);
+      const b = _normWordPt(ptWord);
+      if (a.length < 4 || b.length < 4) return false;
+      let pref = 0;
+      const minLen = Math.min(a.length, b.length);
+      while (pref < minLen && a[pref] === b[pref]) pref++;
+      if (pref >= 5) return true;
+      if (pref >= 4 && pref / minLen >= 0.6) return true;
+      // Também aceita variação vocálica ou inversão er/re (ex.: disaster / desastres, filter / filtro)
+      if (a[0] === b[0] && minLen >= 5) {
+        let same = 0;
+        for (let i = 0; i < minLen; i++) if (a[i] === b[i]) same++;
+        if (same / minLen >= 0.72) return true;
+        const ca = a.replace(/[aeiou]/g, '');
+        const cb = b.replace(/[aeiou]/g, '');
+        if (ca.length >= 4 && cb.length >= 4 && ca.slice(0, 4) === cb.slice(0, 4)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function formatPortugueseSentence(ptSentence, enWord, defPt, enSentence = "") {
       if (!ptSentence) return "";
       const wLower = (enWord || "").toLowerCase().trim();
 
-      // Google Translate frequentemente desloca tags <b>/<i> quando a ordem sintática
-      // inverte entre inglês e português (ex.: "meat <b>sauce</b>" -> "molho de <b>carne</b>").
-      // Sempre removemos tags de tradução automática para nunca destacar a palavra errada.
+      // 1. Se já contém <b> ou <i> da tradução com tag preservada
+      if (/<[bi]>[^<]+<\/[bi]>/i.test(ptSentence)) {
+        let cleaned = ptSentence;
+
+        // Separar pronomes oblíquos da tag (ex: <b>me ajudaria</b> -> me <b>ajudaria</b>)
+        if (!['me', 'him', 'her', 'us', 'them', 'it', 'you'].includes(wLower)) {
+          cleaned = cleaned.replace(/<([bi])>(me|te|se|nos|vos|lhe|lhes|o|a|os|as)\s+([^<]+)<\/\1>/gi, '$2 <$1>$3</$1>');
+        }
+
+        // Separar artigos/preposições da tag (ex: <b>um carro</b> -> um <b>carro</b>)
+        if (!['a', 'an', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'by'].includes(wLower)) {
+          cleaned = cleaned.replace(/<([bi])>(o|a|os|as|um|uma|uns|umas|de|do|da|dos|das|em|no|na|nos|nas|ao|à|aos|às|por|pelo|pela|pelos|pelas)\s+([^<]+)<\/\1>/gi, '$2 <$1>$3</$1>');
+        }
+
+        // Corrigir inversão de substantivo composto EN->PT (ex: "meat <b>sauce</b>" -> "molho de <b>carne</b>")
+        if (enSentence && wLower) {
+          const preModMatch = String(enSentence).match(/([a-zA-Z]+)\s+<[bi]>([^<]+)<\/[bi]>/i);
+          const nonModWords = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'at', 'to', 'for', 'by', 'with', 'from', 'as', 'is', 'are', 'was', 'were', 'be', 'been', 'have', 'has', 'had', 'do', 'does', 'did', 'not', 'no', 'my', 'your', 'his', 'her', 'its', 'our', 'their', 'this', 'that', 'these', 'those', 'and', 'or', 'but']);
+          const enHasPreModifier = Boolean(preModMatch && !nonModWords.has(preModMatch[1].toLowerCase()));
+          if (enHasPreModifier) {
+            cleaned = cleaned.replace(
+              /([a-záàâãéèêíïóôõöúçñ]{3,})\s+(de|do|da|dos|das)\s+<([bi])>([^<]+)<\/\3>/gi,
+              (full, headPt, prepPt, tag, taggedPt) => {
+                if (_isLikelyCognate(wLower, taggedPt)) return full;
+                const ptStop = new Set(['uma', 'uns', 'umas', 'para', 'com', 'sem', 'por', 'que', 'mais', 'muito', 'outro', 'outra', 'outros', 'outras']);
+                if (ptStop.has(headPt.toLowerCase())) return full;
+                return `<${tag}>${headPt}</${tag}> ${prepPt} ${taggedPt}`;
+              }
+            );
+          }
+        }
+
+        return cleaned.replace(/<[bi]>([^<]+)<\/[bi]>/gi, '<span class="highlight-target">$1</span>');
+      }
+
       const clean = ptSentence.replace(/<[^>]+>/g, '');
       if (!enWord) return clean;
 
@@ -353,6 +417,16 @@
         const p = new RegExp(`\\b(${cand})\\b`, 'i');
         if (p.test(clean)) {
           return clean.replace(p, '<span class="highlight-target">$1</span>');
+        }
+      }
+
+      // 4. Fallback por cognato direto (ex.: disaster -> desastres, organize -> organizando)
+      if (wLower.length >= 4 && !wLower.includes(' ')) {
+        const ptTokens = clean.match(/[a-záàâãéèêíïóôõöúçñ]{4,}/gi) || [];
+        const matchTok = ptTokens.find(tok => _isLikelyCognate(wLower, tok));
+        if (matchTok) {
+          const escTok = matchTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return clean.replace(new RegExp(`(${escTok})`, 'i'), '<span class="highlight-target">$1</span>');
         }
       }
 
@@ -453,7 +527,7 @@
       if (ptEl) {
         const cleanEn = chosen.en.replace(/<[^>]+>/g, '').trim().toLowerCase();
         if (chosen.pt && chosen.pt.trim().toLowerCase() !== cleanEn) {
-          const formattedPt = formatPortugueseSentence(chosen.pt, item.word, item.definition_pt);
+          const formattedPt = formatPortugueseSentence(chosen.pt, item.word, item.definition_pt, chosen.en);
           ptEl.innerHTML = formattedPt;
           updateMobileMeaning(formattedPt, item.definition_pt);
         } else {
@@ -731,7 +805,9 @@
             item.example_2_pt = data.translation;
           }
           if (currentWords[currentIndex] && currentWords[currentIndex].id === item.id && currentExampleIndex === exIdx) {
-            document.getElementById("focus-example-pt").innerHTML = formatPortugueseSentence(data.translation, item.word, item.definition_pt);
+            const curSents = getWordSentences(item);
+            const curEn = (curSents[exIdx] && curSents[exIdx].en) || item.example_1 || "";
+            document.getElementById("focus-example-pt").innerHTML = formatPortugueseSentence(data.translation, item.word, item.definition_pt, curEn);
           }
         }
       } catch (e) {
@@ -1329,7 +1405,7 @@
               const el = document.getElementById(`batch-ex-pt-${job.idx}`);
               if (el) {
                 el.classList.remove("pending-tx");
-                el.innerHTML = formatPortugueseSentence(translated, job.item.word, job.item.definition_pt);
+                el.innerHTML = formatPortugueseSentence(translated, job.item.word, job.item.definition_pt, job.item.example_1 || "");
               }
             }
           } catch (_) {}
@@ -1395,7 +1471,7 @@
           : (item.definition_en ? `<div id="batch-def-pt-${idx}" class="batch-def-pt pending-tx">Traduzindo definição...</div>` : '');
 
         const exPtHtml = item.example_1_pt
-          ? `<div id="batch-ex-pt-${idx}" class="batch-ex-pt">${formatPortugueseSentence(item.example_1_pt, item.word, item.definition_pt)}</div>`
+          ? `<div id="batch-ex-pt-${idx}" class="batch-ex-pt">${formatPortugueseSentence(item.example_1_pt, item.word, item.definition_pt, item.example_1 || "")}</div>`
           : (item.example_1 ? `<div id="batch-ex-pt-${idx}" class="batch-ex-pt pending-tx">Traduzindo frase...</div>` : '');
 
         tr.innerHTML = `
