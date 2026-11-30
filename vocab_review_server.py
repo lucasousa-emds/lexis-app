@@ -20,6 +20,7 @@ import urllib.error
 from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import threading
+import atexit
 import sqlite3
 import socket
 _SRV_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +43,7 @@ SEED_MAP_FILE = os.path.join(WORKSPACE_DIR, "knowledge_map_english.json")
 MAP_FILE = os.path.join(PERSISTENT_DATA_DIR, "knowledge_map_english.json") if PERSISTENT_DATA_DIR else SEED_MAP_FILE
 LISTENING_QUEUE_FILE = os.path.join(PERSISTENT_DATA_DIR, "listening_queue.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "listening_queue.json")
 LISTENING_QUEUE_LOCK = threading.RLock()
+MAX_JSON_BODY_BYTES = 64 * 1024 * 1024
 LIBRARY_VIDEOS_FILE = os.path.join(PERSISTENT_DATA_DIR, "library_videos.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_videos.json")
 LIBRARY_VIDEOS_LOCK = threading.RLock()
 LIBRARY_AUDIOS_FILE = os.path.join(PERSISTENT_DATA_DIR, "library_audios.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_audios.json")
@@ -87,7 +89,19 @@ MWLD_BY_SUBDECK = {}
 MWLD_BY_WORD = {}
 STRUCTURES_BY_SUBDECK = {}
 MEDIA_DECKS = {}
-TRANSLATIONS_CACHE = {}
+
+
+class _DirtyDict(dict):
+    """dict que marca alteracao real para evitar regravar JSON grande sem necessidade."""
+    dirty = False
+
+    def __setitem__(self, key, value):
+        if key not in self or dict.__getitem__(self, key) != value:
+            self.dirty = True
+        dict.__setitem__(self, key, value)
+
+
+TRANSLATIONS_CACHE = _DirtyDict()
 JEV_CACHE = {}
 LOCK = threading.RLock()
 SAVE_DIRTY = False
@@ -101,12 +115,55 @@ def _now_iso():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+_ATOMIC_SEQ = [0]
+_ATOMIC_SEQ_LOCK = threading.Lock()
+
+
+def _atomic_write_json(path, payload, indent=None):
+    """Escrita atomica com tmp unico por escrita (evita corrida entre threads) e fsync."""
+    with _ATOMIC_SEQ_LOCK:
+        _ATOMIC_SEQ[0] += 1
+        seq = _ATOMIC_SEQ[0]
+    tmp = f"{path}.{os.getpid()}.{seq}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=indent)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def _quarantine_corrupt_file(path):
+    """Preserva arquivo ilegivel como .corrupt-<ts> para que nenhum upsert posterior o sobrescreva."""
+    try:
+        if os.path.exists(path):
+            dest = f"{path}.corrupt-{int(time.time())}"
+            os.replace(path, dest)
+            print(f"Arquivo ilegivel preservado em {dest}")
+    except Exception as e:
+        print(f"Falha ao preservar arquivo corrompido {path}: {e}")
+
+
+def safe_deck_slug(value):
+    """Slug de deck restrito a [a-zA-Z0-9_-]; vazio se invalido."""
+    return re.sub(r"[^a-zA-Z0-9_-]", "", str(value or ""))[:120]
+
+
 def load_listening_queue():
     with LISTENING_QUEUE_LOCK:
         if not os.path.exists(LISTENING_QUEUE_FILE):
             return []
         try:
-            with open(LISTENING_QUEUE_FILE, "r", encoding="utf-8") as f:
+            with open(LISTENING_QUEUE_FILE, "r", encoding="utf-8-sig") as f:
                 raw = json.load(f)
             if isinstance(raw, dict) and isinstance(raw.get("items"), list):
                 return raw["items"]
@@ -114,6 +171,7 @@ def load_listening_queue():
                 return raw
             return []
         except Exception:
+            _quarantine_corrupt_file(LISTENING_QUEUE_FILE)
             return []
 
 
@@ -122,11 +180,8 @@ def save_listening_queue(items):
         parent = os.path.dirname(os.path.abspath(LISTENING_QUEUE_FILE))
         if parent:
             os.makedirs(parent, exist_ok=True)
-        tmp_path = LISTENING_QUEUE_FILE + ".tmp"
         payload = {"version": 1, "updatedAt": _now_iso(), "items": items}
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, LISTENING_QUEUE_FILE)
+        _atomic_write_json(LISTENING_QUEUE_FILE, payload, indent=2)
 
 
 def _normalize_float(val, default=0.0):
@@ -524,12 +579,9 @@ def load_jev_cache():
 def save_jev_cache():
     try:
         os.makedirs(os.path.dirname(JEV_CACHE_FILE), exist_ok=True)
-        tmp = JEV_CACHE_FILE + ".tmp"
         with LOCK:
             cache_copy = dict(JEV_CACHE)
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(cache_copy, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, JEV_CACHE_FILE)
+        _atomic_write_json(JEV_CACHE_FILE, cache_copy, indent=2)
     except Exception as e:
         print(f"⚠️ Erro ao salvar jev_cache: {e}")
 
@@ -705,23 +757,28 @@ def load_translations_cache():
     if os.path.exists(TRANS_CACHE_FILE):
         try:
             with open(TRANS_CACHE_FILE, "r", encoding="utf-8") as f:
-                TRANSLATIONS_CACHE = json.load(f)
+                TRANSLATIONS_CACHE = _DirtyDict(json.load(f))
         except Exception:
-            TRANSLATIONS_CACHE = {}
+            _quarantine_corrupt_file(TRANS_CACHE_FILE)
+            TRANSLATIONS_CACHE = _DirtyDict()
     else:
-        TRANSLATIONS_CACHE = {}
+        TRANSLATIONS_CACHE = _DirtyDict()
+    TRANSLATIONS_CACHE.dirty = False
 
-def save_translations_cache():
+def save_translations_cache(force=False):
+    if not force and not getattr(TRANSLATIONS_CACHE, "dirty", True):
+        return
     try:
         os.makedirs(os.path.dirname(TRANS_CACHE_FILE), exist_ok=True)
-        tmp = TRANS_CACHE_FILE + ".tmp"
         with LOCK:
             cache_copy = dict(TRANSLATIONS_CACHE)
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(cache_copy, f, ensure_ascii=False)
-        os.replace(tmp, TRANS_CACHE_FILE)
+            if hasattr(TRANSLATIONS_CACHE, "dirty"):
+                TRANSLATIONS_CACHE.dirty = False
+        _atomic_write_json(TRANS_CACHE_FILE, cache_copy)
     except Exception as e:
-        print(f"⚠️ Erro ao salvar translation cache: {e}")
+        if hasattr(TRANSLATIONS_CACHE, "dirty"):
+            TRANSLATIONS_CACHE.dirty = True
+        print(f"Erro ao salvar translation cache: {e}")
 
 def translate_to_pt_sync(text):
     if not text or not text.strip():
@@ -898,33 +955,71 @@ def merge_vocabulary_maps(target_vocab, incoming_vocab):
             updated_count += 1
     return updated_count
 
-def disk_saver_worker():
-    """Worker de persistência em disco em segundo plano (evita lag de I/O em cliques) e espelhamento entre pastas."""
+def _flush_knowledge_map_once(sibling_dirs):
+    """Serializa sob lock e grava fora do lock; so limpa SAVE_DIRTY apos commit bem-sucedido."""
     global SAVE_DIRTY
+    with LOCK:
+        SAVE_DIRTY = False
+        payload_str = json.dumps(KNOWLEDGE_MAP, ensure_ascii=False, indent=2)
+    try:
+        targets = [MAP_FILE]
+        for sdir in sibling_dirs:
+            if os.path.isdir(sdir) and os.path.abspath(sdir) != os.path.abspath(WORKSPACE_DIR):
+                targets.append(os.path.join(sdir, "knowledge_map_english.json"))
+        for target in targets:
+            with _ATOMIC_SEQ_LOCK:
+                _ATOMIC_SEQ[0] += 1
+                seq = _ATOMIC_SEQ[0]
+            tmp = f"{target}.{os.getpid()}.{seq}.tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write(payload_str)
+                    f.flush()
+                    try:
+                        os.fsync(f.fileno())
+                    except OSError:
+                        pass
+                os.replace(tmp, target)
+            finally:
+                if os.path.exists(tmp):
+                    try:
+                        os.remove(tmp)
+                    except OSError:
+                        pass
+        return True
+    except Exception as e:
+        with LOCK:
+            SAVE_DIRTY = True
+        print(f"Erro ao salvar knowledge_map no disco (nova tentativa agendada): {e}")
+        return False
+
+
+def _final_flush():
+    """Flush sincrono no encerramento para nao perder mutacoes ja confirmadas ao cliente."""
     sibling_dirs = [
         os.path.abspath(os.path.join(WORKSPACE_DIR, "..", "anki_cards")),
         os.path.abspath(os.path.join(WORKSPACE_DIR, "..", "lexis-app"))
     ]
-    while True:
-        time.sleep(1.0)
+    try:
         if SAVE_DIRTY:
-            with LOCK:
-                SAVE_DIRTY = False
-                try:
-                    payload_str = json.dumps(KNOWLEDGE_MAP, ensure_ascii=False, indent=2)
-                    tmp = MAP_FILE + ".tmp"
-                    with open(tmp, "w", encoding="utf-8") as f:
-                        f.write(payload_str)
-                    os.replace(tmp, MAP_FILE)
-                    for sdir in sibling_dirs:
-                        if os.path.isdir(sdir) and os.path.abspath(sdir) != os.path.abspath(WORKSPACE_DIR):
-                            smap = os.path.join(sdir, "knowledge_map_english.json")
-                            stmp = smap + ".tmp"
-                            with open(stmp, "w", encoding="utf-8") as sf:
-                                sf.write(payload_str)
-                            os.replace(stmp, smap)
-                except Exception as e:
-                    print(f"Erro ao salvar knowledge_map no disco: {e}")
+            _flush_knowledge_map_once(sibling_dirs)
+        save_translations_cache()
+    except Exception as e:
+        print(f"Erro no flush final: {e}")
+
+
+def disk_saver_worker():
+    """Worker de persistencia em disco em segundo plano (evita lag de I/O em cliques) e espelhamento entre pastas."""
+    sibling_dirs = [
+        os.path.abspath(os.path.join(WORKSPACE_DIR, "..", "anki_cards")),
+        os.path.abspath(os.path.join(WORKSPACE_DIR, "..", "lexis-app"))
+    ]
+    failures = 0
+    while True:
+        time.sleep(1.0 if failures == 0 else min(30.0, 2.0 * failures))
+        if SAVE_DIRTY:
+            failures = 0 if _flush_knowledge_map_once(sibling_dirs) else failures + 1
+
 
 def index_mwld():
     global MWLD_ENTRIES, MWLD_BY_SUBDECK, MWLD_BY_WORD
@@ -2307,14 +2402,31 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        length = int(self.headers.get("Content-Length", 0))
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except (TypeError, ValueError):
+            self.send_json({"success": False, "error": "Content-Length invalido"}, 400)
+            return
+        if length < 0:
+            self.send_json({"success": False, "error": "Content-Length invalido"}, 400)
+            return
         if path == "/api/library/media/upload":
             self.handle_api_library_media_upload(length)
             return
-        body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
-        try:
-            data = json.loads(body)
-        except Exception:
+        if length > MAX_JSON_BODY_BYTES:
+            self.send_json({"success": False, "error": "Corpo da requisicao excede o limite"}, 413)
+            return
+        if length > 0:
+            try:
+                body = self.rfile.read(length).decode("utf-8")
+                data = json.loads(body)
+            except (UnicodeDecodeError, ValueError):
+                self.send_json({"success": False, "error": "JSON invalido"}, 400)
+                return
+            if not isinstance(data, dict):
+                self.send_json({"success": False, "error": "O corpo deve ser um objeto JSON"}, 400)
+                return
+        else:
             data = {}
 
         if path == "/api/evaluate":
@@ -4582,11 +4694,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             os.makedirs(MEDIA_DECKS_DIR, exist_ok=True)
             for md in data["media_decks"]:
                 if isinstance(md, dict) and md.get("slug"):
-                    slug = re.sub(r"[^a-zA-Z0-9_-]", "", str(md["slug"]))
-                    if slug:
-                        MEDIA_DECKS[slug] = md
-                        with open(os.path.join(MEDIA_DECKS_DIR, f"{slug}.json"), "w", encoding="utf-8") as f:
-                            json.dump(md, f, ensure_ascii=False, indent=2)
+                    slug = safe_deck_slug(md["slug"])
+                    if slug and isinstance(md.get("entries", []), list):
+                        md["slug"] = slug
+                        md.setdefault("subdeck", f"media:{slug}")
+                        with LOCK:
+                            save_media_deck(md)
         self.send_json({
             "success": True,
             "message": "Backup completo restaurado e mesclado com sucesso!",
@@ -5041,7 +5154,11 @@ def load_media_decks():
         try:
             with open(fp, "r", encoding="utf-8") as f:
                 deck = json.load(f)
-            slug = deck.get("slug") or os.path.splitext(fn)[0]
+            slug = safe_deck_slug(os.path.splitext(fn)[0])
+            if not slug:
+                print(f"Aviso: media deck com nome de arquivo invalido ignorado: {fn}")
+                continue
+            deck["slug"] = slug
             subdeck = deck.get("subdeck") or f"media:{slug}"
             MEDIA_DECKS[slug] = deck
             MWLD_BY_SUBDECK[subdeck] = deck.get("entries", [])
@@ -5054,15 +5171,18 @@ def load_media_decks():
 
 def save_media_deck(deck_obj):
     os.makedirs(MEDIA_DECKS_DIR, exist_ok=True)
-    slug = deck_obj["slug"]
+    slug = safe_deck_slug(deck_obj.get("slug"))
+    if not slug:
+        raise ValueError("slug de deck invalido")
+    deck_obj["slug"] = slug
     subdeck = deck_obj["subdeck"]
+    fp = os.path.abspath(os.path.join(MEDIA_DECKS_DIR, f"{slug}.json"))
+    root = os.path.abspath(MEDIA_DECKS_DIR)
+    if os.path.commonpath([root, fp]) != root:
+        raise ValueError("destino de deck fora de MEDIA_DECKS_DIR")
     MEDIA_DECKS[slug] = deck_obj
     MWLD_BY_SUBDECK[subdeck] = deck_obj.get("entries", [])
-    fp = os.path.join(MEDIA_DECKS_DIR, f"{slug}.json")
-    tmp = fp + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(deck_obj, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, fp)
+    _atomic_write_json(fp, deck_obj, indent=2)
 
 
 def delete_media_deck(slug):
@@ -5090,6 +5210,7 @@ def delete_media_deck(slug):
 
 
 def run_server():
+    atexit.register(_final_flush)
     load_translations_cache()
     load_jev_cache()
     load_knowledge_map()
