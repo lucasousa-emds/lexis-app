@@ -1,7 +1,21 @@
     let currentWords = [];
     let currentIndex = 0;
     let currentBatchOffset = 0;
-    const batchLimit = 25;
+    let batchLimit = (() => {
+      try {
+        const saved = parseInt(localStorage.getItem("lexis_batch_limit"), 10);
+        if ([25, 50, 100, 200].includes(saved)) return saved;
+      } catch (_) {}
+      return 25;
+    })();
+    function onBatchLimitChange(val) {
+      const next = parseInt(val, 10);
+      if (![25, 50, 100, 200].includes(next)) return;
+      batchLimit = next;
+      try { localStorage.setItem("lexis_batch_limit", String(next)); } catch (_) {}
+      currentBatchOffset = 0;
+      loadWords(0);
+    }
     let batchLocalStates = {};
     let currentAudioObj = null;
     let searchDebounceTimeout = null;
@@ -11,6 +25,8 @@
     // Inicialização Inteligente: Carrega automaticamente o deck ativo em estudo (não concluído)
     document.addEventListener("DOMContentLoaded", async () => {
       setupKeyboardShortcuts();
+      const batchSel = document.getElementById("select-batch-limit");
+      if (batchSel) batchSel.value = String(batchLimit);
       switchModule('study');
 
       const statusData = await fetchStatus();

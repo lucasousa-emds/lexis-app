@@ -306,6 +306,12 @@
             <span style="font-size: 12px; color: var(--muted); margin-left: 8px;">Marque conhecidas e altere apenas as exceções.</span>
           </div>
           <div class="batch-buttons">
+            <select id="select-batch-limit" class="select-custom" aria-label="Palavras por lote" onchange="onBatchLimitChange(this.value)" style="width: auto; min-width: 112px;">
+              <option value="25">25 / lote</option>
+              <option value="50">50 / lote</option>
+              <option value="100">100 / lote</option>
+              <option value="200">200 / lote</option>
+            </select>
             <button type="button" class="btn-batch-action" id="btn-auto-approve-cognates" onclick="autoApproveBatchCognates()" style="color: var(--purple);">Cognatos (Jev)</button>
             <button type="button" class="btn-batch-action btn-batch-all-known" id="btn-mark-batch-remaining" onclick="batchMarkAllKnown()">Marcar Todas</button>
             <button type="button" class="btn-batch-action btn-batch-save" onclick="saveBatchEvaluations()">Salvar Lote</button>
