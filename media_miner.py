@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import sqlite3
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
@@ -743,3 +744,166 @@ def compute_live_deck_progress(deck_obj: dict, knowledge_map: dict):
         "percent": round(((known_in_deck + gaps_in_deck + doubts_in_deck) / total) * 100.0, 1),
         "live_coverage_pct": live_cov,
     }
+
+
+def build_chapter_sentence_index(db_path: str, chapters: list, mwld_by_word: dict) -> dict:
+    """Indexa sentenças legíveis por capítulo em SQLite local para busca anti-spoiler (<2ms)."""
+    parent = os.path.dirname(os.path.abspath(db_path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    tmp_path = db_path + ".tmp"
+    if os.path.exists(tmp_path):
+        try:
+            os.remove(tmp_path)
+        except Exception:
+            pass
+
+    conn = sqlite3.connect(tmp_path)
+    try:
+        cur = conn.cursor()
+        cur.executescript(
+            """
+            PRAGMA synchronous = OFF;
+            PRAGMA journal_mode = OFF;
+            CREATE TABLE chapters (
+                chapter_idx INTEGER PRIMARY KEY,
+                title TEXT NOT NULL
+            );
+            CREATE TABLE sentences (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chapter_idx INTEGER NOT NULL,
+                sentence TEXT NOT NULL,
+                word_count INTEGER NOT NULL
+            );
+            CREATE TABLE word_sentences (
+                lemma TEXT NOT NULL,
+                chapter_idx INTEGER NOT NULL,
+                sentence_id INTEGER NOT NULL
+            );
+            """
+        )
+
+        sent_count = 0
+        chap_rows = []
+        ws_batch = []
+        token_re = re.compile(r"[a-zA-Z]+(?:'[a-zA-Z]+)?")
+
+        for pos_idx, ch in enumerate(chapters, start=1):
+            chap_num = pos_idx
+            chap_title = (ch.get("title") or f"Capítulo {chap_num}").strip()
+            chap_rows.append((chap_num, chap_title))
+            raw_sents = split_sentences(ch.get("text") or "")
+            for s in raw_sents:
+                s_clean = re.sub(r"\s+", " ", s).strip()
+                if len(s_clean) < 20 or len(s_clean) > 240:
+                    continue
+                tokens = token_re.findall(s_clean)
+                wc = len(tokens)
+                if wc < 5 or wc > 36:
+                    continue
+                cur.execute(
+                    "INSERT INTO sentences (chapter_idx, sentence, word_count) VALUES (?, ?, ?)",
+                    (chap_num, s_clean, wc),
+                )
+                sid = cur.lastrowid
+                sent_count += 1
+                seen_keys = set()
+                for tok in tokens:
+                    low = tok.lower()
+                    if len(low) < 2 or low in EXTRA_STOPWORDS:
+                        continue
+                    lem = lemmatize_word(low, mwld_by_word)
+                    for key in (low, lem):
+                        if key and len(key) >= 2 and key not in EXTRA_STOPWORDS and key not in seen_keys:
+                            seen_keys.add(key)
+                            ws_batch.append((key, chap_num, sid))
+                if len(ws_batch) >= 10000:
+                    cur.executemany(
+                        "INSERT INTO word_sentences (lemma, chapter_idx, sentence_id) VALUES (?, ?, ?)",
+                        ws_batch,
+                    )
+                    ws_batch.clear()
+
+        if chap_rows:
+            cur.executemany("INSERT INTO chapters (chapter_idx, title) VALUES (?, ?)", chap_rows)
+        if ws_batch:
+            cur.executemany(
+                "INSERT INTO word_sentences (lemma, chapter_idx, sentence_id) VALUES (?, ?, ?)",
+                ws_batch,
+            )
+        cur.execute("CREATE INDEX idx_ws_lemma_chap ON word_sentences(lemma, chapter_idx DESC)")
+        conn.commit()
+    finally:
+        conn.close()
+
+    os.replace(tmp_path, db_path)
+    return {"total_chapters": len(chapters), "indexed_sentences": sent_count}
+
+
+def find_spoiler_free_i1_sentence(
+    db_path: str,
+    target_word: str,
+    max_chapter: int,
+    known_set: set,
+    unknown_set: set,
+    evaluate_fn,
+    mwld_by_word: dict,
+):
+    """Retorna a melhor frase i+1 estritamente de chapter_idx <= max_chapter (zero spoiler)."""
+    if not db_path or not os.path.exists(db_path):
+        return None
+    w_raw = (target_word or "").strip().lower()
+    if not w_raw or max_chapter < 1:
+        return None
+    lemma = lemmatize_word(w_raw, mwld_by_word)
+    keys = list(dict.fromkeys([w_raw, lemma]))
+
+    conn = sqlite3.connect(db_path)
+    try:
+        cur = conn.cursor()
+        placeholders = ",".join("?" for _ in keys)
+        sql = f"""
+            SELECT DISTINCT s.id, s.chapter_idx, s.sentence, s.word_count, COALESCE(c.title, '')
+            FROM word_sentences ws
+            JOIN sentences s ON s.id = ws.sentence_id
+            LEFT JOIN chapters c ON c.chapter_idx = s.chapter_idx
+            WHERE ws.lemma IN ({placeholders}) AND ws.chapter_idx <= ?
+            ORDER BY ws.chapter_idx DESC, ABS(s.word_count - 14) ASC
+            LIMIT 160
+        """
+        rows = cur.execute(sql, (*keys, int(max_chapter))).fetchall()
+    finally:
+        conn.close()
+
+    if not rows:
+        return None
+
+    best_strict = None
+    best_fallback = None
+    for _sid, chap_idx, sent, wc, chap_title in rows:
+        extra_cnt, _unknowns, is_strict = evaluate_fn(sent, w_raw, known_set, unknown_set)
+        # Pontua preferencia por capitulo mais recente ja lido + tamanho ideal (8-22 palavras)
+        length_penalty = 0 if 8 <= wc <= 22 else abs(wc - 14) * 0.15
+        score = (chap_idx * 10.0) - length_penalty
+        cand = {
+            "sentence": sent,
+            "chapter_idx": int(chap_idx),
+            "chapter_title": chap_title or f"Capítulo {chap_idx}",
+            "is_strict_i1": bool(is_strict),
+            "extra_unknowns": int(extra_cnt),
+            "score": score,
+        }
+        if is_strict:
+            if best_strict is None or cand["score"] > best_strict["score"]:
+                best_strict = cand
+        else:
+            if best_fallback is None or (cand["extra_unknowns"], -cand["score"]) < (
+                best_fallback["extra_unknowns"],
+                -best_fallback["score"],
+            ):
+                best_fallback = cand
+
+    chosen = best_strict or best_fallback
+    if chosen:
+        chosen.pop("score", None)
+    return chosen

@@ -2146,9 +2146,15 @@
           const isAct = activeMediaDeck && activeMediaDeck.slug === d.slug;
           const liveCov = d.live ? d.live.live_coverage_pct : (d.stats ? d.stats.current_coverage_pct : 0);
           const pctEval = d.live ? d.live.percent : 0;
+          const totalChaps = Math.max(1, Number(d.total_chapters) || 1);
+          const curChap = Math.max(1, Math.min(totalChaps, Number(d.current_chapter) || 1));
+          const safeSlug = escapeHtmlSafe(d.slug);
+          const idxHint = d.has_sentence_index
+            ? `<span style="color: var(--color-known); font-size: 11px;">Índice anti-spoiler ativo</span>`
+            : `<span style="color: var(--amber); font-size: 11px;">Re-envie o .epub em Livros &amp; Textos para ativar frases da obra (fallback neutro ativo)</span>`;
           return `<div class="media-deck-item ${isAct ? 'active' : ''}">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-              <div style="cursor: pointer;" onclick="selectMediaDeckBySlug('${escapeHtmlSafe(d.slug)}')">
+              <div style="cursor: pointer;" onclick="selectMediaDeckBySlug('${safeSlug}')">
                 <strong style="font-size: 13px; color: var(--text);">${escapeHtmlSafe(d.title)}</strong>
                 <div style="font-size: 11px; color: var(--muted);">${escapeHtmlSafe(d.chapter_label)} · ${d.stats.deck_size} termos</div>
               </div>
@@ -2159,9 +2165,23 @@
               <div style="display: flex; gap: 6px;">
                 <button type="button" class="pill-btn" onclick="openMediaDeckInFocus('${escapeHtmlSafe(d.subdeck)}')">Modo Foco</button>
                 <button type="button" class="pill-btn" onclick="openMediaDeckInPodcast('${escapeHtmlSafe(d.subdeck)}')" style="color: var(--purple);">Podcast</button>
-                <button type="button" class="pill-btn" onclick="selectMediaDeckBySlug('${escapeHtmlSafe(d.slug)}')">Detalhes</button>
+                <button type="button" class="pill-btn" onclick="selectMediaDeckBySlug('${safeSlug}')">Detalhes</button>
               </div>
-              <button type="button" class="pill-btn" onclick="deleteMediaDeckBySlug('${escapeHtmlSafe(d.slug)}')" style="color: var(--color-unknown);">Excluir</button>
+              <button type="button" class="pill-btn" onclick="deleteMediaDeckBySlug('${safeSlug}')" style="color: var(--color-unknown);">Excluir</button>
+            </div>
+            <div class="spoiler-shield-box tnum">
+              <div class="spoiler-shield-row">
+                <span style="font-size: 11.5px; color: var(--muted);">Estou no cap.</span>
+                <input type="number" id="media-chap-${safeSlug}" class="select-custom spoiler-chap-input" min="1" max="${totalChaps}" value="${curChap}" aria-label="Capítulo atual">
+                <span style="font-size: 11.5px; color: var(--muted);">/ ${totalChaps}</span>
+                <button type="button" class="pill-btn" onclick="updateMediaChapterProgress('${safeSlug}')">Salvar cap.</button>
+                ${idxHint}
+              </div>
+              <div class="spoiler-shield-row">
+                <input type="text" id="media-cap-word-${safeSlug}" class="input-search" style="flex: 1; min-width: 150px; height: 32px; font-size: 12px;" placeholder="Palavra que não soube lendo até o cap. ${curChap}..." onkeydown="if(event.key==='Enter'){event.preventDefault();captureWordFromMedia('${safeSlug}');}">
+                <button type="button" class="dictation-btn primary" style="padding: 5px 11px; font-size: 11.5px;" onclick="captureWordFromMedia('${safeSlug}')">Capturar i+1</button>
+              </div>
+              <div id="media-cap-res-${safeSlug}" class="spoiler-capture-result" hidden></div>
             </div>
           </div>`;
         }).join("");
@@ -2185,6 +2205,64 @@
           }
         }
       } catch (_) {}
+    }
+
+    async function updateMediaChapterProgress(slug) {
+      const inp = document.getElementById("media-chap-" + slug);
+      if (!inp) return;
+      const chap = Math.max(1, parseInt(inp.value, 10) || 1);
+      try {
+        const res = await fetch("/api/media-progress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slug, current_chapter: chap }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || "Erro ao salvar capítulo.");
+        inp.value = data.current_chapter;
+        const wordInp = document.getElementById("media-cap-word-" + slug);
+        if (wordInp) wordInp.placeholder = `Palavra que não soube lendo até o cap. ${data.current_chapter}...`;
+        showToast(`Progresso salvo: Cap. ${data.current_chapter} / ${data.total_chapters} (anti-spoiler ativo).`);
+      } catch (err) {
+        showToast(err && err.message ? err.message : "Não foi possível salvar o capítulo.", false);
+      }
+    }
+
+    async function captureWordFromMedia(slug) {
+      const wordInp = document.getElementById("media-cap-word-" + slug);
+      const chapInp = document.getElementById("media-chap-" + slug);
+      const resBox = document.getElementById("media-cap-res-" + slug);
+      const word = (wordInp ? wordInp.value : "").trim();
+      if (!word) return showToast("Digite a palavra encontrada na leitura.", false);
+      const chap = Math.max(1, parseInt(chapInp ? chapInp.value : "1", 10) || 1);
+      try {
+        const res = await fetch("/api/media-capture-word", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slug, word, current_chapter: chap, save_to_vocab: true }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.error || "Falha ao capturar palavra.");
+        if (wordInp) wordInp.value = "";
+        const badge = data.source === "media"
+          ? `Cap. ${data.chapter_idx} (${data.is_strict_i1 ? "i+1 limpa" : "obra sem spoiler"})`
+          : `Fallback neutro sem spoiler (não encontrada até o cap. ${data.max_chapter})`;
+        if (resBox) {
+          resBox.hidden = false;
+          resBox.innerHTML = `
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+              <strong>“${escapeHtmlSafe(data.word)}” salva como Gap</strong>
+              <span style="color: var(--cyan); font-size: 11px;">${escapeHtmlSafe(badge)}</span>
+            </div>
+            ${data.sentence ? `<div style="font-size: 12.5px; color: var(--text);">“${escapeHtmlSafe(data.sentence)}”</div>` : `<div style="font-size: 12px; color: var(--muted);">Salva sem frase ainda (use Curadoria no Anki Hub).</div>`}
+            ${data.definition_en ? `<div style="font-size: 11.5px; color: var(--muted); margin-top: 3px;">${escapeHtmlSafe(data.definition_en)}</div>` : ""}
+          `;
+        }
+        showToast(`“${data.word}” adicionada aos Gaps (${badge}).`);
+        fetchStatus();
+      } catch (err) {
+        showToast(err && err.message ? err.message : "Erro ao capturar palavra.", false);
+      }
     }
 
     function selectMediaDeckBySlug(slug) {

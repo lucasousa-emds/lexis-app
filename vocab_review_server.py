@@ -2351,6 +2351,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.handle_api_media_mine(data)
         elif path == "/api/media-delete":
             self.handle_api_media_delete(data)
+        elif path == "/api/media-progress":
+            self.handle_api_media_progress(data)
+        elif path == "/api/media-capture-word":
+            self.handle_api_media_capture_word(data)
         elif path == "/api/listening-queue/upsert":
             self.handle_api_listening_queue_upsert(data)
         elif path == "/api/listening-queue/attempt":
@@ -4092,6 +4096,13 @@ class RequestHandler(BaseHTTPRequestHandler):
         with LOCK:
             for slug, deck in MEDIA_DECKS.items():
                 live = media_miner.compute_live_deck_progress(deck, KNOWLEDGE_MAP)
+                db_path = os.path.join(MEDIA_DECKS_DIR, f"{slug}.db")
+                has_idx = os.path.exists(db_path)
+                total_chaps = int(deck.get("total_chapters") or 0)
+                if total_chaps <= 0:
+                    m_ch = re.search(r"\((\d+)\s*cap", str(deck.get("chapter_label") or ""))
+                    total_chaps = int(m_ch.group(1)) if m_ch else 1
+                cur_chap = int(deck.get("current_chapter") or 1)
                 decks_out.append({
                     "slug": slug,
                     "subdeck": deck.get("subdeck", f"media:{slug}"),
@@ -4099,6 +4110,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "chapter_label": deck.get("chapter_label", "Texto Completo"),
                     "media_type": deck.get("media_type", "text"),
                     "created_at": deck.get("created_at", ""),
+                    "total_chapters": total_chaps,
+                    "current_chapter": max(1, min(total_chaps, cur_chap)),
+                    "has_sentence_index": has_idx,
                     "stats": deck.get("stats", {}),
                     "coverage_curve": deck.get("coverage_curve", []),
                     "top_words": deck.get("top_words", []),
@@ -4167,6 +4181,19 @@ class RequestHandler(BaseHTTPRequestHandler):
                     chapter_label=chapter_label,
                     max_words=max_words,
                 )
+                db_path = os.path.join(MEDIA_DECKS_DIR, f"{deck['slug']}.db")
+                idx_stats = media_miner.build_chapter_sentence_index(db_path, chapters, MWLD_BY_WORD)
+                prev_deck = MEDIA_DECKS.get(deck["slug"]) or {}
+                total_chaps = max(1, idx_stats.get("total_chapters", len(chapters)))
+                raw_cur = data.get("current_chapter") or prev_deck.get("current_chapter") or 1
+                try:
+                    cur_chap = max(1, min(total_chaps, int(raw_cur)))
+                except Exception:
+                    cur_chap = 1
+                deck["total_chapters"] = total_chaps
+                deck["current_chapter"] = cur_chap
+                deck["indexed_sentences"] = idx_stats.get("indexed_sentences", 0)
+                deck["has_sentence_index"] = True
                 save_media_deck(deck)
                 live = media_miner.compute_live_deck_progress(deck, KNOWLEDGE_MAP)
 
@@ -4179,6 +4206,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "chapter_label": deck["chapter_label"],
                     "media_type": deck["media_type"],
                     "created_at": deck["created_at"],
+                    "total_chapters": deck["total_chapters"],
+                    "current_chapter": deck["current_chapter"],
+                    "has_sentence_index": True,
                     "stats": deck["stats"],
                     "coverage_curve": deck["coverage_curve"],
                     "top_words": deck["top_words"],
@@ -4188,6 +4218,163 @@ class RequestHandler(BaseHTTPRequestHandler):
             })
         except Exception as exc:
             self.send_json({"success": False, "error": str(exc)}, 400)
+
+    def handle_api_media_progress(self, data):
+        slug = (data.get("slug") or "").strip() if isinstance(data, dict) else ""
+        if not slug or slug not in MEDIA_DECKS:
+            self.send_json({"success": False, "error": "Obra não encontrada."}, 404)
+            return
+        with LOCK:
+            deck = MEDIA_DECKS[slug]
+            total_chaps = int(deck.get("total_chapters") or 0)
+            if total_chaps <= 0:
+                m_ch = re.search(r"\((\d+)\s*cap", str(deck.get("chapter_label") or ""))
+                total_chaps = int(m_ch.group(1)) if m_ch else 1
+                deck["total_chapters"] = total_chaps
+            try:
+                req_chap = int(data.get("current_chapter", 1))
+            except Exception:
+                req_chap = 1
+            cur_chap = max(1, min(total_chaps, req_chap))
+            deck["current_chapter"] = cur_chap
+            save_media_deck(deck)
+        self.send_json({
+            "success": True,
+            "slug": slug,
+            "current_chapter": cur_chap,
+            "total_chapters": total_chaps,
+        })
+
+    def handle_api_media_capture_word(self, data):
+        if not isinstance(data, dict):
+            self.send_json({"success": False, "error": "Payload inválido."}, 400)
+            return
+        slug = (data.get("slug") or "").strip()
+        word_raw = (data.get("word") or "").strip()
+        if not slug or slug not in MEDIA_DECKS:
+            self.send_json({"success": False, "error": "Obra não encontrada."}, 404)
+            return
+        if not word_raw:
+            self.send_json({"success": False, "error": "Informe a palavra encontrada na obra."}, 400)
+            return
+
+        save_to_vocab = bool(data.get("save_to_vocab", True))
+        with LOCK:
+            deck = MEDIA_DECKS[slug]
+            total_chaps = int(deck.get("total_chapters") or 0)
+            if total_chaps <= 0:
+                m_ch = re.search(r"\((\d+)\s*cap", str(deck.get("chapter_label") or ""))
+                total_chaps = int(m_ch.group(1)) if m_ch else 1
+                deck["total_chapters"] = total_chaps
+            if data.get("current_chapter") is not None:
+                try:
+                    deck["current_chapter"] = max(1, min(total_chaps, int(data.get("current_chapter"))))
+                    save_media_deck(deck)
+                except Exception:
+                    pass
+            max_chapter = max(1, int(deck.get("current_chapter") or 1))
+            deck_title = deck.get("title", slug)
+            subdeck_name = deck.get("subdeck", f"media:{slug}")
+
+        w_low = word_raw.lower()
+        lemma = media_miner.lemmatize_word(w_low, MWLD_BY_WORD)
+        mw_list = MWLD_BY_WORD.get(w_low) or MWLD_BY_WORD.get(lemma) or []
+        mw_first = mw_list[0] if mw_list else {}
+        def_en = mw_first.get("definition_en", "")
+        pos = mw_first.get("pos", "WORD")
+        ipa = mw_first.get("ipa", "")
+        def_pt = TRANSLATIONS_CACHE.get(def_en, "") if def_en else ""
+
+        known_set, unknown_set = get_user_vocab_profile()
+        db_path = os.path.join(MEDIA_DECKS_DIR, f"{slug}.db")
+        has_index = os.path.exists(db_path)
+
+        media_match = None
+        if has_index:
+            media_match = media_miner.find_spoiler_free_i1_sentence(
+                db_path=db_path,
+                target_word=w_low,
+                max_chapter=max_chapter,
+                known_set=known_set,
+                unknown_set=unknown_set,
+                evaluate_fn=evaluate_sentence_i1,
+                mwld_by_word=MWLD_BY_WORD,
+            )
+
+        source = "media"
+        chapter_idx = None
+        chapter_title = ""
+        is_strict_i1 = False
+        sentence = ""
+
+        if media_match:
+            sentence = media_match["sentence"]
+            chapter_idx = media_match["chapter_idx"]
+            chapter_title = media_match["chapter_title"]
+            is_strict_i1 = media_match["is_strict_i1"]
+        else:
+            source = "neutral_fallback"
+            cand = find_ready_sentence_and_def(w_low)
+            sentence = cand.get("frase", "") or mw_first.get("example_1", "")
+            if not def_en and cand.get("def_en"):
+                def_en = cand["def_en"]
+            if sentence:
+                _ec, _uk, is_strict_i1 = evaluate_sentence_i1(sentence, w_low, known_set, unknown_set)
+
+        if save_to_vocab:
+            now_iso = _now_iso()
+            sentido_id = f"media_{slug}_{re.sub(r'[^a-z0-9]+', '_', w_low).strip('_')}"
+            with LOCK:
+                vocab_map = KNOWLEDGE_MAP.setdefault("mapa_vocabulario", {})
+                entry = vocab_map.setdefault(w_low, {"termo": word_raw, "status_geral": "desconhecido", "acepcoes": []})
+                entry["status_geral"] = "desconhecido"
+                existing_ac = next((a for a in entry["acepcoes"] if a.get("sentido_id") == sentido_id), None)
+                if existing_ac is not None:
+                    existing_ac["status"] = "desconhecido"
+                    if def_en:
+                        existing_ac["definicao"] = def_en
+                    if def_pt:
+                        existing_ac["definicao_pt"] = def_pt
+                    if sentence:
+                        existing_ac["frase_i1"] = sentence
+                        existing_ac["frase_exemplo"] = sentence
+                    existing_ac["source_media"] = deck_title
+                    existing_ac["source_chapter"] = chapter_idx
+                    existing_ac["confirmado_em"] = now_iso
+                else:
+                    entry["acepcoes"].append({
+                        "sentido_id": sentido_id,
+                        "status": "desconhecido",
+                        "pos": pos,
+                        "ipa": ipa,
+                        "subdeck": subdeck_name,
+                        "definicao": def_en or f"Termo encontrado em {deck_title}",
+                        "definicao_pt": def_pt,
+                        "frase_i1": sentence,
+                        "frase_exemplo": sentence,
+                        "source_media": deck_title,
+                        "source_chapter": chapter_idx,
+                        "confirmado_em": now_iso,
+                    })
+                save_knowledge_map_memory()
+
+        self.send_json({
+            "success": True,
+            "slug": slug,
+            "word": word_raw,
+            "pos": pos,
+            "ipa": ipa,
+            "definition_en": def_en,
+            "definition_pt": def_pt,
+            "sentence": sentence,
+            "source": source,
+            "chapter_idx": chapter_idx,
+            "chapter_title": chapter_title,
+            "max_chapter": max_chapter,
+            "has_sentence_index": has_index,
+            "is_strict_i1": is_strict_i1,
+            "saved": save_to_vocab,
+        })
 
     def handle_api_media_delete(self, data):
         slug = (data.get("slug") or "").strip()
@@ -4891,6 +5078,12 @@ def delete_media_deck(slug):
             try:
                 os.remove(fp)
                 removed = True
+            except Exception:
+                pass
+        db_fp = os.path.join(MEDIA_DECKS_DIR, f"{safe_slug}.db")
+        if os.path.exists(db_fp):
+            try:
+                os.remove(db_fp)
             except Exception:
                 pass
     return removed
