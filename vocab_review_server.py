@@ -27,6 +27,7 @@ _SRV_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SRV_DIR not in sys.path:
     sys.path.insert(0, _SRV_DIR)
 import media_miner
+import lexical_counting as lc
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -2167,6 +2168,106 @@ def get_user_cefr_status():
     lvl["doubt_count"] = total_doubt
     return lvl
 
+COUNT_SETTINGS_FILE = (
+    os.path.join(PERSISTENT_DATA_DIR, "lexis_settings.json") if PERSISTENT_DATA_DIR
+    else os.path.join(WORKSPACE_DIR, "lexis_settings.json")
+)
+COUNT_SETTINGS = {
+    "count_mode": lc.DEFAULT_MODE,
+    "family_level": lc.DEFAULT_FAMILY_LEVEL,
+    "family_splits": [],
+}
+COUNT_LOCK = threading.RLock()
+_COUNT_RESOLVERS = {}
+_COUNT_INDEXES = {}
+WORD_BANDS = ["%02dk" % i for i in range(1, 21)]
+
+
+def load_count_settings():
+    try:
+        if os.path.exists(COUNT_SETTINGS_FILE):
+            with open(COUNT_SETTINGS_FILE, "r", encoding="utf-8-sig") as f:
+                raw_cfg = json.load(f)
+            if isinstance(raw_cfg, dict):
+                with COUNT_LOCK:
+                    COUNT_SETTINGS["count_mode"] = lc.normalize_mode(raw_cfg.get("count_mode"))
+                    COUNT_SETTINGS["family_level"] = lc.normalize_family_level(raw_cfg.get("family_level"))
+                    splits = raw_cfg.get("family_splits")
+                    COUNT_SETTINGS["family_splits"] = sorted({
+                        re.sub(r"[^a-z]", "", str(x).lower()) for x in (splits if isinstance(splits, list) else [])
+                    } - {""})
+    except Exception as e:
+        print(f"Aviso ao carregar configuracoes de contagem: {e}")
+
+
+def save_count_settings():
+    with COUNT_LOCK:
+        payload = dict(COUNT_SETTINGS)
+    _atomic_write_json(COUNT_SETTINGS_FILE, payload, indent=2)
+
+
+def count_settings_payload():
+    with COUNT_LOCK:
+        mode = COUNT_SETTINGS["count_mode"]
+        level = COUNT_SETTINGS["family_level"]
+        splits = list(COUNT_SETTINGS["family_splits"])
+    return {
+        "mode": mode,
+        "meta": lc.mode_meta(mode),
+        "family_level": level,
+        "family_splits": splits,
+        "modes": [{"id": k, **v} for k, v in lc.MODES.items()],
+        "family_levels": [{"level": k, "label": v} for k, v in lc.FAMILY_LEVELS.items()],
+    }
+
+
+def _skip_for_counting(word, pos):
+    if word in PURE_FUNCTION_WORDS or word.startswith("-") or word.endswith("-"):
+        return True
+    p = (pos or "").lower()
+    return "prefix" in p or "suffix" in p or "combining form" in p
+
+
+def get_unit_resolver():
+    with COUNT_LOCK:
+        key = (
+            COUNT_SETTINGS["family_level"],
+            tuple(COUNT_SETTINGS["family_splits"]),
+            len(MWLD_ENTRIES),
+        )
+        resolver = _COUNT_RESOLVERS.get(key)
+        if resolver is None:
+            _COUNT_RESOLVERS.clear()
+            _COUNT_INDEXES.clear()
+            words, rank, wpos = set(), {}, {}
+            for i, band in enumerate(WORD_BANDS, start=1):
+                for e in MWLD_BY_SUBDECK.get(band, []):
+                    w = (e.get("word") or "").lower().strip()
+                    pos = e.get("pos", "")
+                    if not w or _skip_for_counting(w, pos):
+                        continue
+                    words.add(w)
+                    rank.setdefault(w, i)
+                    wpos.setdefault(w, set()).add(lc.normalize_pos(pos))
+            resolver = lc.UnitResolver(
+                words, rank, COUNT_SETTINGS["family_level"], COUNT_SETTINGS["family_splits"], wpos
+            )
+            _COUNT_RESOLVERS[key] = resolver
+    return key, resolver
+
+
+def get_unit_index(mode):
+    mode = lc.normalize_mode(mode)
+    key, resolver = get_unit_resolver()
+    with COUNT_LOCK:
+        idx = _COUNT_INDEXES.get((key, mode))
+        if idx is None:
+            bands = [(b, MWLD_BY_SUBDECK[b]) for b in WORD_BANDS if MWLD_BY_SUBDECK.get(b)]
+            idx = lc.build_unit_index(bands, mode, resolver, _skip_for_counting)
+            _COUNT_INDEXES[(key, mode)] = idx
+    return idx, resolver
+
+
 def get_deck_progress(subdeck="01k"):
     vocab_map = KNOWLEDGE_MAP.get("mapa_vocabulario", {})
     if subdeck == "all":
@@ -2177,6 +2278,24 @@ def get_deck_progress(subdeck="01k"):
         entries = MWLD_BY_SUBDECK.get(subdeck, [])
         stats_subdeck = subdeck
         cefr_data = CEFR_INFO.get(subdeck, {"code": "B1", "label": "Intermediário", "desc": ""})
+
+    count_mode = COUNT_SETTINGS.get("count_mode", lc.DEFAULT_MODE)
+    if subdeck in WORD_BANDS and MWLD_BY_SUBDECK.get(subdeck):
+        unit_idx, _resolver = get_unit_index(count_mode)
+        cnt = lc.count_band(unit_idx, subdeck, vocab_map)
+        total_u = cnt["total"]
+        evaluated_u = cnt["known"] + cnt["in_study"] + cnt["doubts"] + cnt["gaps"]
+        return {
+            "subdeck": stats_subdeck,
+            "total": total_u,
+            "evaluated": evaluated_u,
+            "remaining": max(0, total_u - evaluated_u),
+            "percent": int((evaluated_u / total_u * 100) if total_u > 0 else 0),
+            "cefr": cefr_data,
+            "user_level": get_user_cefr_status(),
+            "count_mode": count_mode,
+            "unit_label": lc.MODES[count_mode]["unit_plural"],
+        }
 
     seen_words = set()
     evaluated_words = set()
@@ -2216,7 +2335,9 @@ def get_deck_progress(subdeck="01k"):
         "remaining": remaining,
         "percent": percent,
         "cefr": cefr_data,
-        "user_level": user_lvl
+        "user_level": user_lvl,
+        "count_mode": count_mode,
+        "unit_label": "palavras",
     }
 
 def get_all_subdecks_summary():
@@ -2352,6 +2473,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.serve_html()
         elif path == "/api/status":
             self.handle_api_status()
+        elif path == "/api/count-mode":
+            self.handle_api_count_mode_get()
+        elif path == "/api/family-review":
+            self.handle_api_family_review(query)
         elif path == "/api/words":
             self.handle_api_words(query)
         elif path == "/api/subdecks":
@@ -2431,6 +2556,10 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/evaluate":
             self.handle_api_evaluate(data)
+        elif path == "/api/count-mode":
+            self.handle_api_count_mode_set(data)
+        elif path == "/api/family-override":
+            self.handle_api_family_override(data)
         elif path == "/api/revert-evaluate":
             self.handle_api_revert_evaluate(data)
         elif path == "/api/batch-evaluate":
@@ -3674,9 +3803,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         pos_counts = {"verb": 0, "noun": 0, "adjective": 0, "adverb": 0, "chunk": 0, "other": 0}
         daily_counts = {}
 
+        term_flags = {}
         for termo, t_data in vocab_map.items():
             st_gen = t_data.get("status_geral", "")
             acs = t_data.get("acepcoes", [])
+            term_flags[termo] = [False, False]
             if not acs and st_gen:
                 if st_gen == "conhecido":
                     total_known += 1
@@ -3700,11 +3831,13 @@ class RequestHandler(BaseHTTPRequestHandler):
 
                 if ac.get("card_id") or ac.get("injetado_em"):
                     injected_cards += 1
+                    term_flags[termo][0] = True
                 elif st in ("desconhecido", "duvida"):
                     frase = ac.get("frase_i1") or ac.get("frase_exemplo") or ""
                     def_en = ac.get("definicao") or ""
                     if is_valid_i1_sentence(frase, termo) and is_valid_definition(def_en):
                         ready_i1 += 1
+                        term_flags[termo][1] = True
                     else:
                         waiting_i1 += 1
 
@@ -3726,6 +3859,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if len(conf_dt) == 10 and conf_dt[4] == "-":
                     daily_counts[conf_dt] = daily_counts.get(conf_dt, 0) + 1
 
+        count_mode = COUNT_SETTINGS.get("count_mode", lc.DEFAULT_MODE)
+        unit_idx, unit_resolver = get_unit_index(count_mode)
+        unit_totals = lc.user_unit_totals(
+            vocab_map, count_mode, unit_resolver, {k: tuple(v) for k, v in term_flags.items()}
+        )
+        total_known = unit_totals["known"]
+        total_gaps = unit_totals["gaps"]
+        total_doubts = unit_totals["doubts"]
+        total_in_study = unit_totals["in_study"]
+
         def _default_cefr_for_subdeck(sub):
             m = re.match(r"^(\d{2})k$", sub)
             if m:
@@ -3740,6 +3883,27 @@ class RequestHandler(BaseHTTPRequestHandler):
             for s in subdeck_list:
                 entries = MWLD_BY_SUBDECK.get(s, [])
                 cefr = CEFR_INFO.get(s) or _default_cefr_for_subdeck(s)
+                if s in unit_idx.band_units:
+                    cnt = lc.count_band(unit_idx, s, vocab_map)
+                    u_total = cnt["total"]
+                    u_known = cnt["known"] + cnt["in_study"]
+                    u_eval = u_known + cnt["gaps"] + cnt["doubts"]
+                    bands.append({
+                        "subdeck": s,
+                        "cefr_code": cefr.get("code", ""),
+                        "label": cefr.get("label", s),
+                        "desc": cefr.get("desc", ""),
+                        "total": u_total,
+                        "evaluated": u_eval,
+                        "known": u_known,
+                        "gaps": cnt["gaps"],
+                        "doubts": cnt["doubts"],
+                        "injected": cnt["injected"],
+                        "remaining": max(0, u_total - u_eval),
+                        "percent": round((u_eval / u_total * 100), 1) if u_total > 0 else 0.0,
+                        "mastery_percent": round((u_known / u_eval * 100), 1) if u_eval > 0 else 0.0,
+                    })
+                    continue
                 seen = set()
                 b_known = 0
                 b_gaps = 0
@@ -3811,6 +3975,33 @@ class RequestHandler(BaseHTTPRequestHandler):
             est_comp += 0.35 * ratio
         estimated_text_comprehension_pct = round(min(99.4, est_comp), 1)
         known_unique_20k = sum(b["known"] for b in (cefr_bands + cefr_bands_advanced))
+        chunk_known = sum(b["known"] for b in structures_bands)
+        chunk_total = sum(b["total"] for b in structures_bands)
+        if count_mode == "lemma_chunks":
+            known_unique_20k += chunk_known
+
+        lexical_comparison = []
+        for m_id, m_info in lc.MODES.items():
+            m_idx, _m_res = get_unit_index(m_id)
+            m_known = 0
+            m_total = 0
+            for m_band in m_idx.band_units:
+                m_cnt = lc.count_band(m_idx, m_band, vocab_map)
+                m_known += m_cnt["known"] + m_cnt["in_study"]
+                m_total += m_cnt["total"]
+            if m_id == "lemma_chunks":
+                m_known += chunk_known
+                m_total += chunk_total
+            lexical_comparison.append({
+                "mode": m_id,
+                "label": m_info["label"],
+                "hint": m_info["hint"],
+                "unit_plural": m_info["unit_plural"],
+                "known": m_known,
+                "total": m_total,
+                "percent": round((m_known / m_total * 100), 1) if m_total else 0.0,
+                "selected": m_id == count_mode,
+            })
 
         # Mapa de consistencia de 84 dias (12 semanas) + streaks + somas 7d/30d
         today_dt = datetime.now(timezone.utc).date()
@@ -3919,6 +4110,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 "mastery_rate": mastery_rate,
                 "estimated_text_comprehension_pct": estimated_text_comprehension_pct,
                 "known_unique_20k": known_unique_20k,
+                "evaluated_units": total_eval_senses,
+                "unit_label": lc.MODES[count_mode]["unit_plural"],
                 "total_indexed_mwld": len(MWLD_ENTRIES),
                 "jev_analyzed": jev_total,
                 "jev_false_friends": jev_false_friends + len(FALSE_COGNATES)
@@ -3944,9 +4137,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             "pipeline_funnel": {
                 "evaluated": total_eval_senses,
                 "captured_gaps": total_gaps + total_doubts + total_in_study,
-                "validated_i1": ready_i1 + injected_cards,
-                "injected_anki": injected_cards,
+                "validated_i1": unit_totals["ready"] + unit_totals["injected"],
+                "injected_anki": unit_totals["injected"],
             },
+            "count_mode": {**lc.mode_meta(count_mode), "family_level": COUNT_SETTINGS["family_level"]},
+            "lexical_comparison": lexical_comparison,
             "priority_decks": priority_decks,
             "cefr_bands": cefr_bands,
             "cefr_bands_advanced": cefr_bands_advanced,
@@ -3954,6 +4149,54 @@ class RequestHandler(BaseHTTPRequestHandler):
             "pos_breakdown": pos_counts,
             "daily_timeline": timeline
         })
+
+    def handle_api_count_mode_get(self):
+        self.send_json({"success": True, **count_settings_payload()})
+
+    def handle_api_count_mode_set(self, data):
+        with COUNT_LOCK:
+            if "mode" in data:
+                if data.get("mode") not in lc.MODES:
+                    self.send_json({"success": False, "error": "Modo de contagem invalido"}, 400)
+                    return
+                COUNT_SETTINGS["count_mode"] = data["mode"]
+            if "family_level" in data:
+                try:
+                    lvl = int(data["family_level"])
+                except (TypeError, ValueError):
+                    lvl = None
+                if lvl not in lc.FAMILY_LEVELS:
+                    self.send_json({"success": False, "error": "Nivel de familia invalido"}, 400)
+                    return
+                COUNT_SETTINGS["family_level"] = lvl
+        save_count_settings()
+        threading.Thread(target=get_unit_index, args=(COUNT_SETTINGS["count_mode"],), daemon=True).start()
+        self.send_json({"success": True, **count_settings_payload()})
+
+    def handle_api_family_review(self, query):
+        try:
+            limit = max(1, min(300, int((query.get("limit") or ["60"])[0])))
+        except (TypeError, ValueError):
+            limit = 60
+        _idx, resolver = get_unit_index(COUNT_SETTINGS["count_mode"])
+        rows = resolver.family_review(KNOWLEDGE_MAP.get("mapa_vocabulario", {}).keys(), limit)
+        self.send_json({"success": True, "family_level": COUNT_SETTINGS["family_level"], "rows": rows})
+
+    def handle_api_family_override(self, data):
+        derived = re.sub(r"[^a-z]", "", str(data.get("derived", "")).lower())
+        action = data.get("action")
+        if not derived or action not in ("split", "restore"):
+            self.send_json({"success": False, "error": "Parametros invalidos"}, 400)
+            return
+        with COUNT_LOCK:
+            splits = set(COUNT_SETTINGS["family_splits"])
+            if action == "split":
+                splits.add(derived)
+            else:
+                splits.discard(derived)
+            COUNT_SETTINGS["family_splits"] = sorted(splits)
+        save_count_settings()
+        self.send_json({"success": True, "family_splits": COUNT_SETTINGS["family_splits"]})
 
     def handle_api_anki_hub(self):
         anki_connected = False
@@ -5218,6 +5461,8 @@ def run_server():
     index_structures()
     load_media_decks()
     load_mairo_sentences()
+    load_count_settings()
+    threading.Thread(target=get_unit_index, args=(COUNT_SETTINGS['count_mode'],), daemon=True).start()
 
     # Iniciar workers em background
     threading.Thread(target=translation_worker, daemon=True).start()

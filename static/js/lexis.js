@@ -28,6 +28,7 @@
       const batchSel = document.getElementById("select-batch-limit");
       if (batchSel) batchSel.value = String(batchLimit);
       switchModule('study');
+      await initCountMode();
 
       const statusData = await fetchStatus();
 
@@ -152,7 +153,8 @@
       const pct = ds.percent || 0;
 
       const metricsEl = document.getElementById("deck-metrics-text");
-      if (metricsEl) metricsEl.innerText = `${pct}% (${evalCount}/${totalCount})`;
+      const unitSuffix = ds.unit_label ? ` ${ds.unit_label}` : "";
+      if (metricsEl) metricsEl.innerText = `${pct}% (${evalCount}/${totalCount}${unitSuffix})`;
       const fillEl = document.getElementById("focus-progress-fill");
       if (fillEl) fillEl.style.width = `${pct}%`;
     }
@@ -4299,10 +4301,18 @@
         const tot = data.totals || {};
         const act = data.activity_summary || {};
         const ls = data.listening_stats || {};
+        const cm = data.count_mode || {};
+        const unitPlural = tot.unit_label || cm.unit_plural || 'unidades';
+
+        const modeSel = document.getElementById('global-count-mode');
+        if (modeSel && cm.mode) modeSel.value = cm.mode;
+        const lvlSel = document.getElementById('ana-family-level-select');
+        if (lvlSel && cm.family_level) lvlSel.value = String(cm.family_level);
+
         document.getElementById('ana-kpi-cefr').textContent = `${ul.code || 'B1'} · ${ul.label || ''}`;
         document.getElementById('ana-kpi-cefr-desc').textContent = ul.desc || '';
         document.getElementById('ana-kpi-mapped').textContent = (tot.mapped_terms || 0).toLocaleString('pt-BR');
-        document.getElementById('ana-kpi-senses').textContent = `${(tot.evaluated_senses || 0).toLocaleString('pt-BR')} acepções classificadas`;
+        document.getElementById('ana-kpi-senses').textContent = `${(tot.evaluated_units ?? tot.evaluated_senses ?? 0).toLocaleString('pt-BR')} ${unitPlural} classificados`;
         document.getElementById('ana-kpi-mastery').textContent = `${tot.mastery_rate || 0}%`;
         document.getElementById('ana-kpi-breakdown').textContent = `${tot.known || 0} conhecidos · ${tot.gaps || 0} gaps · ${tot.doubts || 0} dúvidas`;
         document.getElementById('ana-kpi-jev').textContent = tot.jev_false_friends || 0;
@@ -4311,7 +4321,7 @@
         const compEl = document.getElementById('ana-kpi-comp');
         const compSub = document.getElementById('ana-kpi-comp-sub');
         if (compEl) compEl.textContent = `${tot.estimated_text_comprehension_pct || 0}%`;
-        if (compSub) compSub.textContent = `${(tot.known_unique_20k || 0).toLocaleString('pt-BR')} lemas únicos dominados (1k–20k)`;
+        if (compSub) compSub.textContent = `${(tot.known_unique_20k || 0).toLocaleString('pt-BR')} ${unitPlural} dominados (1k–20k)`;
 
         const streakEl = document.getElementById('ana-kpi-streak');
         const streakSub = document.getElementById('ana-kpi-streak-sub');
@@ -4332,6 +4342,7 @@
         renderAnalyticsMainView(data);
         renderAnalyticsRoiDecks(data.priority_decks || []);
         renderAnalyticsFunnel(data.pipeline_funnel || {});
+        renderAnalyticsLexicalComparison(data.lexical_comparison || []);
         renderAnalyticsListeningPanel(ls);
         renderAnalyticsDonut(tot);
 
@@ -4369,6 +4380,141 @@
         if (notifyUser) showToast('Telemetria CEFR atualizada.');
       } catch (_) {
         showToast('Erro ao carregar /api/analytics.', false);
+      }
+    }
+
+    async function initCountMode() {
+      try {
+        const res = await fetch('/api/count-mode');
+        const data = await res.json();
+        if (!data || !data.success) return;
+        const sel = document.getElementById('global-count-mode');
+        if (sel && data.mode) sel.value = data.mode;
+        const lvl = document.getElementById('ana-family-level-select');
+        if (lvl && data.family_level) lvl.value = String(data.family_level);
+      } catch (_) {}
+    }
+
+    async function onGlobalCountModeChange(mode) {
+      try {
+        const res = await fetch('/api/count-mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode })
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          showToast(data?.error || 'Erro ao alterar modo de contagem.', false);
+          return;
+        }
+        const sel = document.getElementById('global-count-mode');
+        if (sel) sel.value = data.mode;
+        await Promise.all([fetchStatus(), loadWords(currentBatchOffset)]);
+        if (document.getElementById('view-analytics')?.classList.contains('active') || lastAnalyticsData) {
+          await loadAnalyticsModule(false);
+        }
+        showToast(`Contagem alterada para: ${data.meta?.label || data.mode}`);
+      } catch (_) {
+        showToast('Erro ao atualizar contagem lexical.', false);
+      }
+    }
+
+    async function onFamilyLevelChange(level) {
+      try {
+        const res = await fetch('/api/count-mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ family_level: Number(level) })
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          showToast(data?.error || 'Erro ao alterar nível de família.', false);
+          return;
+        }
+        await loadWords(currentBatchOffset);
+        await loadAnalyticsModule(false);
+        const revBox = document.getElementById('ana-family-review-box');
+        if (revBox && !revBox.hidden) await loadFamilyReview();
+        showToast(`Família ajustada para Nível ${data.family_level}.`);
+      } catch (_) {
+        showToast('Erro ao ajustar nível de família.', false);
+      }
+    }
+
+    function renderAnalyticsLexicalComparison(items) {
+      const box = document.getElementById('ana-lexical-comparison');
+      if (!box) return;
+      const list = Array.isArray(items) ? items : [];
+      if (!list.length) {
+        box.innerHTML = '<div style="font-size: 12px; color: var(--muted);">Sem comparativo disponível.</div>';
+        return;
+      }
+      const maxKnown = Math.max(1, ...list.map(x => x.known || 0));
+      box.innerHTML = list.map(it => {
+        const barW = Math.max(2, Math.round(((it.known || 0) / maxKnown) * 100));
+        return `<button type="button" class="ana-lex-row${it.selected ? ' active' : ''}" onclick="onGlobalCountModeChange('${escapeHtmlSafe(it.mode)}')">
+          <div class="ana-lex-head">
+            <span><strong>${escapeHtmlSafe(it.label)}</strong> <span style="color: var(--muted); font-size: 11px;">· ${escapeHtmlSafe(it.hint)}</span></span>
+            <span style="font-family: var(--font-mono); white-space: nowrap;"><strong>${(it.known || 0).toLocaleString('pt-BR')}</strong> / ${(it.total || 0).toLocaleString('pt-BR')} ${escapeHtmlSafe(it.unit_plural)} (${it.percent || 0}%)</span>
+          </div>
+          <div class="ana-lex-bar"><b style="width: ${barW}%;"></b></div>
+        </button>`;
+      }).join('');
+    }
+
+    async function toggleFamilyReviewPanel() {
+      const box = document.getElementById('ana-family-review-box');
+      if (!box) return;
+      box.hidden = !box.hidden;
+      if (!box.hidden) await loadFamilyReview();
+    }
+
+    async function loadFamilyReview() {
+      const listEl = document.getElementById('ana-family-review-list');
+      if (!listEl) return;
+      listEl.innerHTML = '<div style="font-size: 12px; color: var(--muted);">Analisando famílias ambíguas...</div>';
+      try {
+        const res = await fetch('/api/family-review?limit=60');
+        const data = await res.json();
+        const rows = (data && data.rows) || [];
+        if (!rows.length) {
+          listEl.innerHTML = '<div style="font-size: 12px; color: var(--muted);">Nenhum caso ambíguo encontrado neste nível.</div>';
+          return;
+        }
+        listEl.innerHTML = rows.map(r => {
+          const action = r.split ? 'restore' : 'split';
+          const btnText = r.split ? 'Reunir' : 'Separar';
+          const statusTag = r.split ? ' <span style="color: var(--amber); font-size: 11px;">(separada)</span>' : '';
+          return `<div class="ana-fam-row">
+            <div style="min-width: 0;">
+              <div><strong>${escapeHtmlSafe(r.derived)}</strong> &rarr; <code>${escapeHtmlSafe(r.base)}</code> <span style="color: var(--muted);">(${escapeHtmlSafe(r.affix)})</span>${statusTag}</div>
+              <div style="font-size: 11px; color: var(--muted);">${escapeHtmlSafe((r.reasons || []).join(' · '))}</div>
+            </div>
+            <button type="button" class="pill-btn" onclick="toggleFamilySplit('${escapeHtmlSafe(r.derived)}', '${action}')">${btnText}</button>
+          </div>`;
+        }).join('');
+      } catch (_) {
+        listEl.innerHTML = '<div style="font-size: 12px; color: var(--color-unknown);">Erro ao carregar revisão de famílias.</div>';
+      }
+    }
+
+    async function toggleFamilySplit(derived, action) {
+      try {
+        const res = await fetch('/api/family-override', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ derived, action })
+        });
+        const data = await res.json();
+        if (!data || !data.success) {
+          showToast('Não foi possível atualizar a família.', false);
+          return;
+        }
+        await loadFamilyReview();
+        await loadAnalyticsModule(false);
+        await loadWords(currentBatchOffset);
+      } catch (_) {
+        showToast('Erro ao salvar ajuste de família.', false);
       }
     }
 

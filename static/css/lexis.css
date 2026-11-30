@@ -3359,3 +3359,73 @@ html[data-font="mono"] {
     outline: 2px solid Highlight;
   }
 }
+
+/* Seletor global de contagem lexical e comparativo no Analytics */
+.count-mode-select {
+  appearance: auto;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  max-width: 195px;
+  cursor: pointer;
+}
+.ana-lex-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  color: var(--text);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.ana-lex-row:hover {
+  border-color: var(--cyan);
+}
+.ana-lex-row.active {
+  border-color: var(--cyan);
+  background: color-mix(in oklab, var(--cyan) 9%, var(--surface));
+}
+.ana-lex-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.ana-lex-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--text) 10%, transparent);
+  overflow: hidden;
+}
+.ana-lex-bar > b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cyan);
+}
+.ana-fam-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .count-mode-select {
+    max-width: 132px;
+    font-size: 11px;
+    padding: 4px 6px;
+  }
+}
