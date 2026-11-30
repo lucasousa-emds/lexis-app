@@ -332,6 +332,14 @@
           </table>
         </div>
 
+        <div class="batch-header-bar" style="margin-top: 12px; margin-bottom: 12px;">
+          <span style="font-size: 12px; color: var(--muted);">Fim do lote atual</span>
+          <div class="batch-buttons">
+            <button type="button" class="btn-batch-action btn-batch-all-known" id="btn-mark-batch-remaining-bottom" onclick="batchMarkAllKnown()">Marcar Todas</button>
+            <button type="button" class="btn-batch-action btn-batch-save" onclick="saveBatchEvaluations()">Salvar Lote</button>
+          </div>
+        </div>
+
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <button type="button" class="btn-skip" onclick="prevBatchPage()">Página Anterior</button>
           <span id="batch-pagination-info" style="font-size: 12px; color: var(--muted);">Página 1</span>

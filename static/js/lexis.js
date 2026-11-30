@@ -1346,8 +1346,11 @@
       const searchVal = document.getElementById("input-search").value.trim();
 
       const markBtn = document.getElementById("btn-mark-batch-remaining");
-      if (markBtn && currentWords) {
-        markBtn.textContent = `Marcar Todas (${currentWords.length})`;
+      const markBtnBottom = document.getElementById("btn-mark-batch-remaining-bottom");
+      if (currentWords) {
+        const lbl = `Marcar Todas (${currentWords.length})`;
+        if (markBtn) markBtn.textContent = lbl;
+        if (markBtnBottom) markBtnBottom.textContent = lbl;
       }
 
       if (!currentWords || currentWords.length === 0) {
@@ -1495,6 +1498,7 @@
         fetchStatus();
         showToast(`✓ Salvas ${itemsToSave.length} palavras! Próximo lote carregado.`);
         nextBatchPage();
+        try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (_) { window.scrollTo(0, 0); }
       } catch (err) {
         console.error("Erro ao salvar lote:", err);
         showToast("Erro ao salvar lote.", false);
