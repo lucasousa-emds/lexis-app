@@ -9,6 +9,10 @@ Servidor Local de Triagem Ultrarrápida de Vocabulário MWLD & Integração Anki
 """
 
 import os
+import copy
+import hashlib
+import hmac
+import ipaddress
 import re
 import sys
 import json
@@ -23,6 +27,7 @@ import threading
 import atexit
 import sqlite3
 import socket
+import tempfile
 _SRV_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SRV_DIR not in sys.path:
     sys.path.insert(0, _SRV_DIR)
@@ -44,6 +49,15 @@ MAP_FILE = os.path.join(PERSISTENT_DATA_DIR, "knowledge_map_english.json") if PE
 LISTENING_QUEUE_FILE = os.path.join(PERSISTENT_DATA_DIR, "listening_queue.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "listening_queue.json")
 LISTENING_QUEUE_LOCK = threading.RLock()
 MAX_JSON_BODY_BYTES = 64 * 1024 * 1024
+MAX_MEDIA_UPLOAD_BYTES = 250 * 1024 * 1024
+MEDIA_CHUNK_BYTES = 65536
+LIBRARY_MEDIA_MIME_TYPES = {
+    ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac",
+    ".opus": "audio/ogg", ".mp4": "video/mp4", ".webm": "video/webm",
+    ".mkv": "video/x-matroska", ".mov": "video/quicktime",
+}
+LIBRARY_MEDIA_PREFIXES = ("/library-media/", "/api/library/media/")
 LIBRARY_VIDEOS_FILE = os.path.join(PERSISTENT_DATA_DIR, "library_videos.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_videos.json")
 LIBRARY_VIDEOS_LOCK = threading.RLock()
 LIBRARY_AUDIOS_FILE = os.path.join(PERSISTENT_DATA_DIR, "library_audios.json") if PERSISTENT_DATA_DIR else os.path.join(WORKSPACE_DIR, "library_audios.json")
@@ -106,6 +120,57 @@ JEV_CACHE = {}
 LOCK = threading.RLock()
 SAVE_DIRTY = False
 DEFAULT_CLOUD_URL = os.environ.get("LEXIS_CLOUD_URL", "https://lexis-app-704932267423.us-central1.run.app")
+TOKEN_REQUIRED_PATHS = {
+    "/api/backup/export", "/api/backup/import", "/api/sync", "/api/sync-cloud",
+    "/api/delete-media-deck", "/api/media-delete", "/api/inject-anki",
+    "/api/listening-inject-anki", "/api/library/media/upload", "/api/library/audios/delete",
+}
+LOCAL_ORIGIN_NETWORKS = tuple(map(ipaddress.ip_network, (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
+)))
+
+
+def _validate_sync_url(raw_url):
+    if not isinstance(raw_url, str) or re.search(r"[\s\x00-\x1f\x7f\\]", raw_url):
+        return False
+    try:
+        url = urllib.parse.urlsplit(raw_url)
+        default_host = urllib.parse.urlsplit(DEFAULT_CLOUD_URL).netloc.lower()
+        url.port  # Garante que a porta, se presente, seja valida.
+    except ValueError:
+        return False
+    if not url.hostname or url.username is not None or "%" in url.netloc or url.fragment:
+        return False
+    if raw_url.rstrip("/") == DEFAULT_CLOUD_URL.rstrip("/"):
+        return url.scheme in ("http", "https")
+    allowed = {host.strip().lower() for host in os.environ.get("LEXIS_ALLOWED_SYNC_HOSTS", "").split(",")}
+    allowed.add(default_host)
+    return url.netloc.lower() in allowed and (
+        url.scheme == "https" or (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1"))
+    )
+
+
+class _SyncRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _validate_sync_url(newurl):
+            raise urllib.error.HTTPError(req.full_url, code, "Redirect de sync nao autorizado", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _is_local_origin(origin, request_host):
+    try:
+        url = urllib.parse.urlsplit(origin)
+        url.port  # Rejeita portas invalidas.
+        if not url.hostname or origin != f"{url.scheme}://{url.netloc}" or url.username is not None:
+            return False
+        if url.scheme not in ("http", "https"):
+            return False
+        if url.netloc.lower() == request_host.lower() or url.hostname == "localhost":
+            return True
+        ip = ipaddress.ip_address(url.hostname)
+        return ip.is_loopback or any(ip in network for network in LOCAL_ORIGIN_NETWORKS)
+    except ValueError:
+        return False
 
 # Fila para traduções em background (sem travar a requisição do usuário)
 TRANSLATE_QUEUE = queue.Queue()
@@ -326,15 +391,16 @@ def load_library_videos():
         if not os.path.exists(LIBRARY_VIDEOS_FILE):
             return []
         try:
-            with open(LIBRARY_VIDEOS_FILE, "r", encoding="utf-8") as f:
+            with open(LIBRARY_VIDEOS_FILE, "r", encoding="utf-8-sig") as f:
                 raw = json.load(f)
             if isinstance(raw, dict) and isinstance(raw.get("items"), list):
                 return raw["items"]
             if isinstance(raw, list):
                 return raw
-            return []
         except Exception:
-            return []
+            pass
+        _quarantine_corrupt_file(LIBRARY_VIDEOS_FILE)
+        return []
 
 
 def save_library_videos(items):
@@ -342,11 +408,8 @@ def save_library_videos(items):
         parent = os.path.dirname(os.path.abspath(LIBRARY_VIDEOS_FILE))
         if parent:
             os.makedirs(parent, exist_ok=True)
-        tmp_path = LIBRARY_VIDEOS_FILE + ".tmp"
         payload = {"version": 1, "updatedAt": _now_iso(), "items": items}
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, LIBRARY_VIDEOS_FILE)
+        _atomic_write_json(LIBRARY_VIDEOS_FILE, payload, indent=2)
 
 
 def fetch_youtube_oembed_title(video_id):
@@ -438,15 +501,16 @@ def load_library_audios():
         if not os.path.exists(LIBRARY_AUDIOS_FILE):
             return []
         try:
-            with open(LIBRARY_AUDIOS_FILE, "r", encoding="utf-8") as f:
+            with open(LIBRARY_AUDIOS_FILE, "r", encoding="utf-8-sig") as f:
                 raw = json.load(f)
             if isinstance(raw, dict) and isinstance(raw.get("items"), list):
                 return raw["items"]
             if isinstance(raw, list):
                 return raw
-            return []
         except Exception:
-            return []
+            pass
+        _quarantine_corrupt_file(LIBRARY_AUDIOS_FILE)
+        return []
 
 
 def save_library_audios(items):
@@ -454,60 +518,99 @@ def save_library_audios(items):
         parent = os.path.dirname(os.path.abspath(LIBRARY_AUDIOS_FILE))
         if parent:
             os.makedirs(parent, exist_ok=True)
-        tmp_path = LIBRARY_AUDIOS_FILE + ".tmp"
         payload = {"version": 1, "updatedAt": _now_iso(), "items": items}
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, LIBRARY_AUDIOS_FILE)
+        _atomic_write_json(LIBRARY_AUDIOS_FILE, payload, indent=2)
 
 
-def save_uploaded_library_media(raw_bytes, orig_filename, title="", kind="audio"):
-    if not raw_bytes:
-        return None, "Arquivo vazio."
-    safe_orig = os.path.basename(orig_filename or "media.mp3")
+def _library_media_path(filename):
+    if "\x00" in filename:
+        raise FileNotFoundError("Nome de midia invalido")
+    root = os.path.realpath(LIBRARY_MEDIA_DIR)
+    path = os.path.join(root, filename)
+    try:
+        if os.path.commonpath([root, os.path.realpath(path)]) != root:
+            raise PermissionError("Caminho fora da biblioteca")
+    except ValueError as exc:
+        raise PermissionError("Caminho de midia invalido") from exc
+    if not filename or re.search(r"[/\\:]", filename) or filename.lower().endswith(".tmp"):
+        raise FileNotFoundError("Nome de midia invalido")
+    return path
+
+
+def _parse_media_range(header, file_size):
+    match = re.fullmatch(r"bytes=([0-9]*)-([0-9]*)", header.strip(), re.IGNORECASE)
+    if not match or not file_size:
+        return None
+    first, last = match.groups()
+    if not first and not last:
+        return None
+
+    def offset(digits):
+        digits = digits.lstrip("0")
+        return min(int(digits or "0"), file_size) if len(digits) <= len(str(file_size)) else file_size
+
+    if not first:
+        suffix = offset(last)
+        return (file_size - suffix, file_size - 1) if suffix else None
+    start = offset(first)
+    end = min(offset(last), file_size - 1) if last else file_size - 1
+    return (start, end) if start <= end else None
+
+
+def save_uploaded_library_media(stream, length, orig_filename, title="", kind="audio"):
+    safe_orig = orig_filename.replace("\\", "/").rsplit("/", 1)[-1]
     ext = os.path.splitext(safe_orig)[1].lower()
-    allowed_exts = {".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".webm", ".mp4", ".mov"}
-    if ext not in allowed_exts:
-        ext = ".mp3" if kind == "audio" else ".mp4"
-    import hashlib
-    digest = hashlib.sha1(raw_bytes[:65536] + str(len(raw_bytes)).encode("utf-8") + safe_orig.encode("utf-8")).hexdigest()[:12]
-    media_kind = "video" if kind == "video" else "audio"
-    item_id = f"lib_{media_kind}_{digest}"
-    stored_name = f"{item_id}{ext}"
+    if ext not in LIBRARY_MEDIA_MIME_TYPES:
+        return None, "Extensao de midia nao permitida"
     os.makedirs(LIBRARY_MEDIA_DIR, exist_ok=True)
-    dest_path = os.path.join(LIBRARY_MEDIA_DIR, stored_name)
-    with open(dest_path, "wb") as f:
-        f.write(raw_bytes)
-    clean_title = (title or "").strip() or os.path.splitext(safe_orig)[0]
-    now = _now_iso()
-    with LIBRARY_AUDIOS_LOCK:
-        items = load_library_audios()
-        existing = next((it for it in items if it.get("id") == item_id), None)
-        if existing is not None:
-            existing["title"] = clean_title
-            existing["filename"] = stored_name
-            existing["origName"] = safe_orig
-            existing["sizeBytes"] = len(raw_bytes)
-            existing["kind"] = media_kind
-            existing["url"] = f"/library-media/{stored_name}"
-            existing["updatedAt"] = now
-            target = existing
-        else:
-            target = {
+    digest = hashlib.sha256()
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=LIBRARY_MEDIA_DIR, suffix=".tmp", delete=False) as tmp:
+            tmp_path = tmp.name
+            remaining = length
+            while remaining:
+                chunk = stream.read(min(remaining, MEDIA_CHUNK_BYTES))
+                if not chunk:
+                    return None, "Upload de midia incompleto"
+                tmp.write(chunk)
+                digest.update(chunk)
+                remaining -= len(chunk)
+
+        media_kind = "video" if kind == "video" else "audio"
+        item_id = f"lib_{media_kind}_{digest.hexdigest()}_{ext[1:]}"
+        stored_name = f"{item_id}{ext}"
+        with LIBRARY_AUDIOS_LOCK:
+            items = load_library_audios()
+            now = _now_iso()
+            target = next((it for it in items if it.get("id") == item_id), None)
+            if target is None:
+                target = {"segments": [], "createdAt": now}
+                items.insert(0, target)
+            target.update({
                 "id": item_id,
                 "kind": media_kind,
-                "title": clean_title,
+                "title": title.strip() or os.path.splitext(safe_orig)[0],
                 "filename": stored_name,
                 "origName": safe_orig,
-                "sizeBytes": len(raw_bytes),
+                "sizeBytes": length,
                 "url": f"/library-media/{stored_name}",
-                "segments": [],
-                "createdAt": now,
                 "updatedAt": now,
-            }
-            items.insert(0, target)
-        save_library_audios(items)
-        return target, None
+            })
+            dest_path = _library_media_path(stored_name)
+            existed = os.path.lexists(dest_path)
+            os.replace(tmp_path, dest_path)
+            tmp_path = None
+            try:
+                save_library_audios(items)
+            except OSError:
+                if not existed:
+                    os.remove(dest_path)
+                raise
+            return target, None
+    finally:
+        if tmp_path is not None:
+            os.remove(tmp_path)
 
 
 def update_library_audio_segments(item_id, raw_segments):
@@ -534,17 +637,96 @@ def delete_library_audio(item_id):
         target = next((it for it in items if it.get("id") == cid), None)
         if target is None:
             return False
-        items = [it for it in items if it.get("id") != cid]
-        save_library_audios(items)
-    fname = os.path.basename(target.get("filename") or "")
-    if fname:
-        fpath = os.path.join(LIBRARY_MEDIA_DIR, fname)
-        if os.path.exists(fpath):
+        remaining = [it for it in items if it.get("id") != cid]
+        filename = target.get("filename")
+        fpath = None
+        if isinstance(filename, str) and not any(it.get("filename") == filename for it in remaining):
             try:
-                os.remove(fpath)
-            except Exception:
+                fpath = _library_media_path(filename)
+            except (FileNotFoundError, PermissionError):
                 pass
+        save_library_audios(remaining)
+        try:
+            if fpath and (os.path.isfile(fpath) or os.path.islink(fpath)):
+                os.remove(fpath)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            save_library_audios(items)
+            raise
     return True
+
+
+def _is_backup_vocab(vocab):
+    if not isinstance(vocab, dict):
+        return False
+    for word in vocab.values():
+        if not isinstance(word, dict) or not isinstance(word.get("acepcoes", []), list):
+            return False
+        for sense in word.get("acepcoes", []):
+            if not isinstance(sense, dict):
+                return False
+            if any(sense.get(field) is not None and not isinstance(sense[field], str)
+                   for field in ("sentido_id", "confirmado_em", "status")):
+                return False
+    return True
+
+
+def _is_backup_bundle(data):
+    if not isinstance(data, dict):
+        return False
+    if "version" in data and type(data["version"]) is not int:
+        return False
+    if "exportedAt" in data and not isinstance(data["exportedAt"], str):
+        return False
+    knowledge = data.get("knowledge_map", {})
+    if not isinstance(knowledge, dict):
+        return False
+    if any("mapa_vocabulario" in source and not _is_backup_vocab(source["mapa_vocabulario"])
+           for source in (data, knowledge)):
+        return False
+
+    for field, key in (("listening_queue", "id"), ("library_videos", "videoId"),
+                       ("library_audios_meta", "id"), ("media_decks", "slug")):
+        items = data.get(field, [])
+        if not isinstance(items, list):
+            return False
+        for item in items:
+            if not isinstance(item, dict):
+                return False
+            identity = item.get(key) or (item.get("id") if key == "videoId" else None)
+            if not isinstance(identity, str) or not identity.strip():
+                return False
+            if field == "media_decks":
+                entries = item.get("entries", [])
+                if (not safe_deck_slug(identity) or not isinstance(item.get("subdeck", ""), str)
+                        or not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries)):
+                    return False
+            elif field == "listening_queue":
+                if ("status" in item and not isinstance(item["status"], str)) or any(
+                    counter in item and type(item[counter]) is not int for counter in ("attempts", "independentHits")
+                ):
+                    return False
+            elif field == "library_audios_meta":
+                if "filename" in item and not isinstance(item["filename"], str):
+                    return False
+            elif any(field in item and not isinstance(item[field], str) for field in ("videoId", "id")):
+                return False
+    return True
+
+
+def _merge_backup_items(current, incoming, key):
+    merged = {}
+    for item in current:
+        merged[key(item) or object()] = item
+    for item in incoming:
+        identity = key(item)
+        merged[identity] = {**merged.get(identity, {}), **item}
+    return list(merged.values())
+
+
+def _backup_video_key(item):
+    return item.get("videoId") or (item.get("id") or "").removeprefix("yt_")
 
 def get_typesafe_key():
     key = os.environ.get("TYPESAFE_API_KEY", "")
@@ -2313,10 +2495,24 @@ def extract_focus_word_from_fields(fields):
 
 class RequestHandler(BaseHTTPRequestHandler):
     def end_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        origin = self.headers.get("Origin")
+        allowed = {value.strip() for value in os.environ.get("LEXIS_ALLOWED_ORIGINS", "").split(",") if value.strip()}
+        self.send_header("Vary", "Origin")
+        if origin and (origin in allowed if allowed else _is_local_origin(origin, self.headers.get("Host", ""))):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Lexis-Token, X-Filename, X-Title, X-Kind, Range")
         super().end_headers()
+
+    def _authorize(self, path):
+        token = os.environ.get("LEXIS_API_TOKEN", "").strip()
+        if token and path in TOKEN_REQUIRED_PATHS:
+            scheme, _, bearer = self.headers.get("Authorization", "").partition(" ")
+            supplied = self.headers.get("X-Lexis-Token", ""), bearer if scheme.lower() == "bearer" else ""
+            if not any(hmac.compare_digest(value.encode("utf-8"), token.encode("utf-8")) for value in supplied):
+                self.send_json({"success": False, "error": "Token de API ausente ou invalido"}, 401)
+                return False
+        return True
 
     def do_OPTIONS(self):
         self.send_response(200)
@@ -2325,6 +2521,8 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_HEAD(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if not self._authorize(path):
+            return
         if path == "/" or path == "/index.html":
             html_file = os.path.join(WORKSPACE_DIR, "vocab_review_app.html")
             if os.path.exists(html_file):
@@ -2339,14 +2537,18 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.end_headers()
+        elif path.startswith(LIBRARY_MEDIA_PREFIXES):
+            self.serve_library_media(path)
         else:
-            self.send_response(200)
+            self.send_response(404)
             self.end_headers()
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
+        if not self._authorize(path):
+            return
 
         if path == "/" or path == "/index.html":
             self.serve_html()
@@ -2388,7 +2590,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.serve_static(path)
         elif path.startswith("/media/"):
             self.serve_media(path)
-        elif path.startswith("/library-media/"):
+        elif path.startswith(LIBRARY_MEDIA_PREFIXES):
             self.serve_library_media(path)
         elif path == "/favicon.ico":
             self.send_response(204)
@@ -2402,6 +2604,8 @@ class RequestHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if not self._authorize(path):
+            return
         try:
             length = int(self.headers.get("Content-Length", 0) or 0)
         except (TypeError, ValueError):
@@ -2455,13 +2659,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.handle_api_curate_sentence(data)
         elif path == "/api/import-knowledge-map":
             self.handle_api_import_knowledge_map(data)
-        elif path == "/api/sync-cloud":
+        elif path in ("/api/sync", "/api/sync-cloud"):
             self.handle_api_sync_cloud(data)
         elif path == "/api/media-chapters":
             self.handle_api_media_chapters(data)
         elif path == "/api/media-mine":
             self.handle_api_media_mine(data)
-        elif path == "/api/media-delete":
+        elif path in ("/api/delete-media-deck", "/api/media-delete"):
             self.handle_api_media_delete(data)
         elif path == "/api/media-progress":
             self.handle_api_media_progress(data)
@@ -2495,7 +2699,8 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(res)))
         self.end_headers()
-        self.wfile.write(res)
+        if self.command != "HEAD":
+            self.wfile.write(res)
 
     def serve_html(self):
         html_file = os.path.join(WORKSPACE_DIR, "vocab_review_app.html")
@@ -2732,12 +2937,16 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def handle_api_sync_cloud(self, data):
         """Sincroniza bidirecionalmente o mapa local com o servidor Google Cloud Run."""
-        cloud_url = (data.get("cloud_url") if data else None) or DEFAULT_CLOUD_URL
+        cloud_url = (data.get("cloud_url") if isinstance(data, dict) else None) or DEFAULT_CLOUD_URL
+        if not _validate_sync_url(cloud_url) or "?" in cloud_url or "#" in cloud_url:
+            self.send_json({"success": False, "error": "cloud_url nao autorizado"}, 400)
+            return
         cloud_url = cloud_url.rstrip("/")
+        opener = urllib.request.build_opener(_SyncRedirectHandler())
         try:
             export_url = f"{cloud_url}/api/export-knowledge-map"
             req_get = urllib.request.Request(export_url, headers={"User-Agent": "LexiSync-Desktop/2.0"})
-            with urllib.request.urlopen(req_get, timeout=12.0) as res_get:
+            with opener.open(req_get, timeout=12.0) as res_get:
                 cloud_data = json.loads(res_get.read().decode("utf-8"))
             cloud_vocab = cloud_data.get("mapa_vocabulario", {})
             with LOCK:
@@ -2786,7 +2995,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "LexiSync-Desktop/2.0"},
                     method="POST"
                 )
-                with urllib.request.urlopen(req_post, timeout=15.0) as res_post:
+                with opener.open(req_post, timeout=15.0) as res_post:
                     _ = res_post.read()
                 pushed_updates = len(delta_items)
 
@@ -4569,14 +4778,20 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_json({"success": True, "items": load_library_audios()})
 
     def handle_api_library_media_upload(self, length):
+        if length > MAX_MEDIA_UPLOAD_BYTES:
+            self.send_json({"success": False, "error": "Upload de midia excede o limite"}, 413)
+            return
         if length <= 0:
             self.send_json({"success": False, "error": "Conteudo vazio"}, 400)
             return
-        raw_bytes = self.rfile.read(length)
         orig_name = urllib.parse.unquote(self.headers.get("X-Filename", "audio.mp3"))
         title = urllib.parse.unquote(self.headers.get("X-Title", ""))
         kind = (self.headers.get("X-Kind", "audio") or "audio").strip().lower()
-        item, err = save_uploaded_library_media(raw_bytes, orig_name, title=title, kind=kind)
+        try:
+            item, err = save_uploaded_library_media(self.rfile, length, orig_name, title=title, kind=kind)
+        except OSError:
+            self.send_json({"success": False, "error": "Falha ao gravar midia"}, 500)
+            return
         if err:
             self.send_json({"success": False, "error": err}, 400)
             return
@@ -4598,65 +4813,73 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not aid:
             self.send_json({"success": False, "error": "id obrigatorio"}, 400)
             return
-        removed = delete_library_audio(aid)
+        try:
+            removed = delete_library_audio(aid)
+        except OSError:
+            self.send_json({"success": False, "error": "Falha ao excluir midia"}, 500)
+            return
         self.send_json({"success": True, "removed": removed, "items": load_library_audios()})
 
     def serve_library_media(self, path):
-        filename = os.path.basename(urllib.parse.unquote(path[len("/library-media/"):]))
-        filepath = os.path.join(LIBRARY_MEDIA_DIR, filename)
-        if not os.path.exists(filepath):
-            self.send_response(404)
+        prefix = next(prefix for prefix in LIBRARY_MEDIA_PREFIXES if path.startswith(prefix))
+        filename = urllib.parse.unquote(path[len(prefix):])
+        try:
+            filepath = _library_media_path(filename)
+            if not os.path.isfile(filepath):
+                raise FileNotFoundError(filepath)
+            media = open(filepath, "rb")
+        except (FileNotFoundError, PermissionError) as exc:
+            self.send_response(403 if isinstance(exc, PermissionError) else 404)
             self.end_headers()
             return
         ext = os.path.splitext(filename)[1].lower()
-        mime_map = {
-            ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
-            ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac",
-            ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
-        }
-        ctype = mime_map.get(ext, "application/octet-stream")
-        file_size = os.path.getsize(filepath)
-        range_hdr = self.headers.get("Range")
-        try:
-            if range_hdr and range_hdr.startswith("bytes="):
-                m = re.match(r"bytes=(\d*)-(\d*)", range_hdr)
-                if m:
-                    start = int(m.group(1)) if m.group(1) else 0
-                    end = int(m.group(2)) if m.group(2) else (file_size - 1)
-                    start = max(0, min(start, file_size - 1))
-                    end = max(start, min(end, file_size - 1))
-                    chunk_len = end - start + 1
-                    with open(filepath, "rb") as f:
-                        f.seek(start)
-                        chunk = f.read(chunk_len)
-                    self.send_response(206)
-                    self.send_header("Content-Type", ctype)
-                    self.send_header("Accept-Ranges", "bytes")
-                    self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
-                    self.send_header("Content-Length", str(len(chunk)))
+        ctype = LIBRARY_MEDIA_MIME_TYPES.get(ext, "application/octet-stream")
+        with media:
+            file_size = os.fstat(media.fileno()).st_size
+            range_header = self.headers.get("Range") if self.command == "GET" else None
+            start, end = 0, file_size - 1
+            if range_header is not None:
+                byte_range = _parse_media_range(range_header, file_size)
+                if byte_range is None:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{file_size}")
+                    self.send_header("Content-Length", "0")
                     self.end_headers()
-                    self.wfile.write(chunk)
                     return
-            with open(filepath, "rb") as f:
-                content = f.read()
-            self.send_response(200)
+                start, end = byte_range
+            remaining = end - start + 1
+            self.send_response(206 if range_header is not None else 200)
             self.send_header("Content-Type", ctype)
             self.send_header("Accept-Ranges", "bytes")
-            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Content-Length", str(remaining))
+            if range_header is not None:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
             self.end_headers()
-            self.wfile.write(content)
-        except Exception:
-            pass
+            if self.command == "HEAD":
+                return
+            media.seek(start)
+            try:
+                while remaining:
+                    chunk = media.read(min(remaining, MEDIA_CHUNK_BYTES))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def handle_api_backup_export(self):
+        with LOCK:
+            km_snap = copy.deepcopy(KNOWLEDGE_MAP)
+            decks_snap = copy.deepcopy(list(MEDIA_DECKS.values()))
         bundle = {
             "version": 2,
             "exportedAt": _now_iso(),
-            "knowledge_map": KNOWLEDGE_MAP,
+            "knowledge_map": km_snap,
             "listening_queue": load_listening_queue(),
             "library_videos": load_library_videos(),
             "library_audios_meta": load_library_audios(),
-            "media_decks": list(MEDIA_DECKS.values()),
+            "media_decks": decks_snap,
         }
         res = json.dumps(bundle, ensure_ascii=False, indent=2).encode("utf-8")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
@@ -4665,10 +4888,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Disposition", f'attachment; filename="lexis_backup_{stamp}.json"')
         self.send_header("Content-Length", str(len(res)))
         self.end_headers()
-        self.wfile.write(res)
+        if self.command != "HEAD":
+            self.wfile.write(res)
 
     def handle_api_backup_import(self, data):
-        if not isinstance(data, dict):
+        if not _is_backup_bundle(data):
             self.send_json({"success": False, "error": "Backup JSON invalido"}, 400)
             return
         km_in = data.get("knowledge_map")
@@ -4683,23 +4907,39 @@ class RequestHandler(BaseHTTPRequestHandler):
                 merge_vocabulary_maps(target_vocab, data["mapa_vocabulario"])
             save_knowledge_map_memory()
         if isinstance(data.get("listening_queue"), list):
-            for lq in data["listening_queue"]:
-                if isinstance(lq, dict):
-                    upsert_listening_queue_item(lq)
+            with LISTENING_QUEUE_LOCK:
+                merged_lq = _merge_backup_items(
+                    load_listening_queue(),
+                    data["listening_queue"],
+                    lambda it: it.get("id"),
+                )
+                save_listening_queue(merged_lq)
         if isinstance(data.get("library_videos"), list):
-            for lv in data["library_videos"]:
-                if isinstance(lv, dict):
-                    upsert_library_video(lv)
+            with LIBRARY_VIDEOS_LOCK:
+                merged_lv = _merge_backup_items(
+                    load_library_videos(),
+                    data["library_videos"],
+                    _backup_video_key,
+                )
+                save_library_videos(merged_lv)
+        if isinstance(data.get("library_audios_meta"), list):
+            with LIBRARY_AUDIOS_LOCK:
+                merged_la = _merge_backup_items(
+                    load_library_audios(),
+                    data["library_audios_meta"],
+                    lambda it: it.get("id"),
+                )
+                save_library_audios(merged_la)
         if isinstance(data.get("media_decks"), list):
             os.makedirs(MEDIA_DECKS_DIR, exist_ok=True)
             for md in data["media_decks"]:
-                if isinstance(md, dict) and md.get("slug"):
-                    slug = safe_deck_slug(md["slug"])
-                    if slug and isinstance(md.get("entries", []), list):
-                        md["slug"] = slug
-                        md.setdefault("subdeck", f"media:{slug}")
-                        with LOCK:
-                            save_media_deck(md)
+                slug = safe_deck_slug(md["slug"])
+                if slug:
+                    md_copy = copy.deepcopy(md)
+                    md_copy["slug"] = slug
+                    md_copy.setdefault("subdeck", f"media:{slug}")
+                    with LOCK:
+                        save_media_deck(md_copy)
         self.send_json({
             "success": True,
             "message": "Backup completo restaurado e mesclado com sucesso!",
