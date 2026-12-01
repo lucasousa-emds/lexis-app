@@ -45,13 +45,6 @@
     </nav>
 
     <div class="topbar-right">
-      <select id="global-count-mode" class="header-pill-btn count-mode-select" onchange="onGlobalCountModeChange(this.value)" title="Unidade de contagem lexical (muda Analytics e Progresso)" aria-label="Unidade de contagem lexical">
-        <option value="lemma">Contagem: Lema</option>
-        <option value="lemma_pos">Contagem: Lema + classe</option>
-        <option value="family">Contagem: Família</option>
-        <option value="types">Contagem: Formas (types)</option>
-        <option value="lemma_chunks">Contagem: Lemas + chunks</option>
-      </select>
       <button type="button" id="btn-theme-toggle" class="header-pill-btn theme-toggle-btn" onclick="openAppearanceSettings()" title="Configurações de aparência" aria-haspopup="dialog">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
         <span id="theme-toggle-label">Temas</span>
@@ -1121,31 +1114,6 @@
               <button type="button" class="pill-btn" onclick="switchModule('anki')">Abrir Anki Hub</button>
             </div>
             <div id="ana-funnel-box" style="display: flex; flex-direction: column; gap: 10px;"></div>
-          </div>
-
-          <div class="surface-panel tnum" id="ana-lexical-comparison-panel">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-              <div>
-                <h3 style="font-size: 14px; margin-bottom: 2px;">Comparativo de Unidades Lexicais</h3>
-                <span style="font-size: 11px; color: var(--muted);">Clique em um estilo para alternar a contagem global (Top 1k–20k)</span>
-              </div>
-              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                <select id="ana-family-level-select" class="pill-btn" onchange="onFamilyLevelChange(this.value)" title="Nível Bauer &amp; Nation de derivação para famílias" aria-label="Nível de família de palavras">
-                  <option value="3">Família Nível 3</option>
-                  <option value="4" selected>Família Nível 4</option>
-                  <option value="5">Família Nível 5</option>
-                  <option value="6">Família Nível 6</option>
-                </select>
-                <button type="button" class="pill-btn" id="btn-toggle-family-review" onclick="toggleFamilyReviewPanel()">Revisar Famílias Ambíguas</button>
-              </div>
-            </div>
-            <div id="ana-lexical-comparison" style="display: flex; flex-direction: column; gap: 8px;"></div>
-            <div id="ana-family-review-box" hidden style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                <span style="font-size: 12px; color: var(--muted);">Casos ambíguos da heurística (ex.: afixos curtos ou raízes raras). Separe se não pertencerem à mesma família.</span>
-              </div>
-              <div id="ana-family-review-list" style="display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto;"></div>
-            </div>
           </div>
         </div>
 
